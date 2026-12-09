@@ -1,0 +1,348 @@
+// index.js — API de FoodTracking + service des fichiers du site (public/).
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import express from 'express';
+import { query, migrate } from './db.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const COOKIE = 'ft_session';
+const SESSION_DAYS = 30;
+const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';
+const ALLOW_SIGNUP = process.env.ALLOW_SIGNUP !== 'false';
+const OFF_UA = 'FoodTracking/1.0 (self-hosted)';
+const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
+
+const scrypt = promisify(crypto.scrypt);
+const app = express();
+app.set('trust proxy', true);
+app.disable('x-powered-by');
+app.use(express.json({ limit: '50kb' }));
+
+
+/* -------------------------------------------------
+   1. OUTILS
+------------------------------------------------- */
+
+// Erreur avec code HTTP, renvoyée telle quelle au client
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// Évite les try/catch dans chaque route
+const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+function num(value, { min = 0, max = 100000, fallback } = {}) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) {
+    if (fallback !== undefined) return fallback;
+    throw new HttpError(400, 'Valeur numérique invalide');
+  }
+  return Math.min(max, Math.max(min, n));
+}
+
+const text = (v, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = await scrypt(password, salt, 64);
+  return `${salt}:${hash.toString('hex')}`;
+}
+
+async function checkPassword(password, stored) {
+  const [salt, hex] = stored.split(':');
+  const hash = await scrypt(password, salt, 64);
+  return crypto.timingSafeEqual(hash, Buffer.from(hex, 'hex'));
+}
+
+function readCookie(req, name) {
+  const found = (req.headers.cookie || '').split(';').map((c) => c.trim().split('='))
+    .find(([key]) => key === name);
+  return found ? decodeURIComponent(found.slice(1).join('=')) : null;
+}
+
+function setSessionCookie(res, token, maxAgeSec) {
+  const parts = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSec}`];
+  if (COOKIE_SECURE) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+async function openSession(res, userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await query(
+    `INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, now() + interval '${SESSION_DAYS} days')`,
+    [token, userId],
+  );
+  setSessionCookie(res, token, SESSION_DAYS * 86400);
+}
+
+const publicUser = (u) => ({
+  id: u.id, email: u.email, name: u.name,
+  kcal_goal: u.kcal_goal, water_goal_ml: u.water_goal_ml, water_step_ml: u.water_step_ml,
+});
+
+// Limite simple anti-force brute sur la connexion / l'inscription (par IP)
+const attempts = new Map();
+function rateLimit(req, _res, next) {
+  const now = Date.now();
+  const entry = attempts.get(req.ip) || { count: 0, reset: now + 15 * 60 * 1000 };
+  if (now > entry.reset) { entry.count = 0; entry.reset = now + 15 * 60 * 1000; }
+  entry.count += 1;
+  attempts.set(req.ip, entry);
+  if (entry.count > 20) return next(new HttpError(429, 'Trop de tentatives, réessaie dans quelques minutes'));
+  next();
+}
+
+// Route protégée : charge l'utilisateur depuis le cookie de session
+const auth = route(async (req, _res, next) => {
+  const token = readCookie(req, COOKIE);
+  if (!token) throw new HttpError(401, 'Non connecté');
+  const { rows } = await query(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token = $1 AND s.expires_at > now()`,
+    [token],
+  );
+  if (!rows[0]) throw new HttpError(401, 'Session expirée');
+  req.user = rows[0];
+  next();
+});
+
+
+/* -------------------------------------------------
+   2. COMPTE
+------------------------------------------------- */
+
+app.post('/api/auth/register', rateLimit, route(async (req, res) => {
+  if (!ALLOW_SIGNUP) throw new HttpError(403, 'Les inscriptions sont fermées');
+  const email = text(req.body.email, 200)?.toLowerCase();
+  const name = text(req.body.name, 60);
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new HttpError(400, 'E-mail invalide');
+  if (!name) throw new HttpError(400, 'Prénom requis');
+  if (password.length < 8) throw new HttpError(400, 'Mot de passe : 8 caractères minimum');
+
+  const { rows } = await query(
+    `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
+     ON CONFLICT (email) DO NOTHING RETURNING *`,
+    [email, name, await hashPassword(password)],
+  );
+  if (!rows[0]) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail');
+  await openSession(res, rows[0].id);
+  res.status(201).json(publicUser(rows[0]));
+}));
+
+app.post('/api/auth/login', rateLimit, route(async (req, res) => {
+  const email = text(req.body.email, 200)?.toLowerCase();
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const { rows } = await query('SELECT * FROM users WHERE email = $1', [email]);
+  if (!rows[0] || !(await checkPassword(password, rows[0].password_hash))) {
+    throw new HttpError(401, 'E-mail ou mot de passe incorrect');
+  }
+  await openSession(res, rows[0].id);
+  res.json(publicUser(rows[0]));
+}));
+
+app.post('/api/auth/logout', route(async (req, res) => {
+  const token = readCookie(req, COOKIE);
+  if (token) await query('DELETE FROM sessions WHERE token = $1', [token]);
+  setSessionCookie(res, '', 0);
+  res.status(204).end();
+}));
+
+app.get('/api/me', auth, (req, res) => res.json(publicUser(req.user)));
+
+app.put('/api/me', auth, route(async (req, res) => {
+  const u = req.user;
+  const { rows } = await query(
+    `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5
+     WHERE id = $1 RETURNING *`,
+    [
+      u.id,
+      text(req.body.name, 60) || u.name,
+      Math.round(num(req.body.kcal_goal, { min: 500, max: 10000, fallback: u.kcal_goal })),
+      Math.round(num(req.body.water_goal_ml, { min: 100, max: 10000, fallback: u.water_goal_ml })),
+      Math.round(num(req.body.water_step_ml, { min: 10, max: 5000, fallback: u.water_step_ml })),
+    ],
+  );
+  res.json(publicUser(rows[0]));
+}));
+
+
+/* -------------------------------------------------
+   3. JOURNAL ALIMENTAIRE
+------------------------------------------------- */
+
+app.get('/api/foods', auth, route(async (req, res) => {
+  if (!isDay(req.query.day)) throw new HttpError(400, 'Jour invalide');
+  const { rows } = await query(
+    'SELECT * FROM food_entries WHERE user_id = $1 AND day = $2 ORDER BY created_at',
+    [req.user.id, req.query.day],
+  );
+  res.json(rows);
+}));
+
+app.post('/api/foods', auth, route(async (req, res) => {
+  const b = req.body;
+  if (!isDay(b.day)) throw new HttpError(400, 'Jour invalide');
+  if (!MEALS.includes(b.meal)) throw new HttpError(400, 'Repas invalide');
+  const name = text(b.name, 200);
+  if (!name) throw new HttpError(400, 'Nom requis');
+  const image = text(b.image_url, 500);
+
+  const { rows } = await query(
+    `INSERT INTO food_entries
+       (user_id, day, meal, barcode, name, brand, image_url, quantity_g, kcal_100g, proteins_100g, carbs_100g, fat_100g)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+    [
+      req.user.id, b.day, b.meal, text(b.barcode, 40), name, text(b.brand, 200),
+      image && image.startsWith('https://') ? image : null,
+      num(b.quantity_g, { min: 0.1, max: 10000 }),
+      num(b.kcal_100g, { fallback: 0, max: 1000 }),
+      num(b.proteins_100g, { fallback: 0, max: 100 }),
+      num(b.carbs_100g, { fallback: 0, max: 100 }),
+      num(b.fat_100g, { fallback: 0, max: 100 }),
+    ],
+  );
+  res.status(201).json(rows[0]);
+}));
+
+app.patch('/api/foods/:id', auth, route(async (req, res) => {
+  const meal = MEALS.includes(req.body.meal) ? req.body.meal : null;
+  const quantity = req.body.quantity_g !== undefined ? num(req.body.quantity_g, { min: 0.1, max: 10000 }) : null;
+  const { rows } = await query(
+    `UPDATE food_entries SET quantity_g = COALESCE($3, quantity_g), meal = COALESCE($4, meal)
+     WHERE id = $1 AND user_id = $2 RETURNING *`,
+    [Number(req.params.id), req.user.id, quantity, meal],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
+  res.json(rows[0]);
+}));
+
+app.delete('/api/foods/:id', auth, route(async (req, res) => {
+  await query('DELETE FROM food_entries WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id]);
+  res.status(204).end();
+}));
+
+
+/* -------------------------------------------------
+   4. EAU
+------------------------------------------------- */
+
+app.get('/api/water', auth, route(async (req, res) => {
+  if (!isDay(req.query.day)) throw new HttpError(400, 'Jour invalide');
+  const { rows } = await query(
+    'SELECT * FROM water_entries WHERE user_id = $1 AND day = $2 ORDER BY created_at',
+    [req.user.id, req.query.day],
+  );
+  res.json(rows);
+}));
+
+app.post('/api/water', auth, route(async (req, res) => {
+  if (!isDay(req.body.day)) throw new HttpError(400, 'Jour invalide');
+  const amount = Math.round(num(req.body.amount_ml, { min: 1, max: 5000, fallback: req.user.water_step_ml }));
+  const { rows } = await query(
+    'INSERT INTO water_entries (user_id, day, amount_ml) VALUES ($1, $2, $3) RETURNING *',
+    [req.user.id, req.body.day, amount],
+  );
+  res.status(201).json(rows[0]);
+}));
+
+app.delete('/api/water/:id', auth, route(async (req, res) => {
+  await query('DELETE FROM water_entries WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id]);
+  res.status(204).end();
+}));
+
+
+/* -------------------------------------------------
+   5. STATISTIQUES (calendrier : jours remplis du mois)
+------------------------------------------------- */
+
+app.get('/api/month', auth, route(async (req, res) => {
+  const month = String(req.query.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, 'Mois invalide');
+  const start = `${month}-01`;
+  const { rows } = await query(
+    `SELECT day, SUM(kcal) AS kcal, SUM(water) AS water FROM (
+       SELECT day, quantity_g * kcal_100g / 100 AS kcal, 0 AS water FROM food_entries
+        WHERE user_id = $1 AND day >= $2::date AND day < ($2::date + interval '1 month')
+       UNION ALL
+       SELECT day, 0, amount_ml FROM water_entries
+        WHERE user_id = $1 AND day >= $2::date AND day < ($2::date + interval '1 month')
+     ) t GROUP BY day ORDER BY day`,
+    [req.user.id, start],
+  );
+  res.json(rows.map((r) => ({ day: r.day, kcal: Math.round(r.kcal), water_ml: Number(r.water) })));
+}));
+
+
+/* -------------------------------------------------
+   6. OPEN FOOD FACTS (proxy : User-Agent propre + format simplifié)
+------------------------------------------------- */
+
+const OFF_FIELDS = 'code,product_name,product_name_fr,brands,nutriments,image_small_url,serving_quantity,quantity';
+
+function cleanProduct(p) {
+  const n = p.nutriments || {};
+  const brands = Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(',');
+  return {
+    barcode: p.code,
+    name: p.product_name_fr || p.product_name || 'Produit sans nom',
+    brand: brands.map((b) => b.replace(/^[a-z]{2}:/, '').trim()).filter(Boolean).slice(0, 2).join(', ') || null,
+    image_url: p.image_small_url || null,
+    serving_g: Number(p.serving_quantity) || null,
+    package: p.quantity || null,
+    kcal_100g: n['energy-kcal_100g'] ?? (n.energy_100g ? n.energy_100g / 4.184 : 0),
+    proteins_100g: n.proteins_100g ?? 0,
+    carbs_100g: n.carbohydrates_100g ?? 0,
+    fat_100g: n.fat_100g ?? 0,
+  };
+}
+
+async function offFetch(url) {
+  const response = await fetch(url, {
+    headers: { 'User-Agent': OFF_UA },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new HttpError(502, 'Open Food Facts ne répond pas');
+  return response.json();
+}
+
+app.get('/api/off/search', auth, route(async (req, res) => {
+  const q = text(req.query.q, 100);
+  if (!q) return res.json([]);
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}`
+    + `&page_size=25&langs=fr&fields=${OFF_FIELDS}`;
+  const data = await offFetch(url);
+  res.json((data?.hits || []).map(cleanProduct));
+}));
+
+app.get('/api/off/product/:code', auth, route(async (req, res) => {
+  const code = String(req.params.code).replace(/\D/g, '');
+  if (!code) throw new HttpError(400, 'Code-barres invalide');
+  const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`);
+  if (!data || data.status === 0 || !data.product) throw new HttpError(404, 'Produit introuvable');
+  res.json(cleanProduct({ ...data.product, code }));
+}));
+
+
+/* -------------------------------------------------
+   7. SITE + ERREURS
+------------------------------------------------- */
+
+app.get('/healthz', (_req, res) => res.send('ok'));
+
+app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Route inconnue')));
+
+app.use(express.static(path.join(import.meta.dirname, '..', 'public')));
+
+app.use((err, _req, res, _next) => {
+  const status = err.status || 500;
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? 'Erreur serveur' : err.message });
+});
+
+await migrate();
+app.listen(PORT, () => console.log(`FoodTracking sur http://localhost:${PORT}`));

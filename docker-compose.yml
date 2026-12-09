@@ -1,0 +1,17 @@
+# Conteneur web de FoodTracking, sur le réseau Docker "homelab"
+# (le même que le conteneur "postgres" et HAProxy).
+services:
+  foodtracking:
+    build: .
+    image: homelab/foodtracking
+    container_name: foodtracking
+    restart: unless-stopped
+    env_file: .env
+    networks: [homelab]
+    # Pas de port publié : HAProxy joint le conteneur par le réseau homelab (foodtracking:3000).
+    # Pour tester en direct sur le serveur : décommenter.
+    # ports: ["3000:3000"]
+
+networks:
+  homelab:
+    external: true

@@ -1,0 +1,48 @@
+-- schema.sql — tables de FoodTracking.
+-- Lancé automatiquement au démarrage du serveur (IF NOT EXISTS : sans risque).
+
+CREATE TABLE IF NOT EXISTS users (
+  id             SERIAL PRIMARY KEY,
+  email          TEXT NOT NULL UNIQUE,
+  name           TEXT NOT NULL,
+  password_hash  TEXT NOT NULL,
+  kcal_goal      INTEGER NOT NULL DEFAULT 2000,
+  water_goal_ml  INTEGER NOT NULL DEFAULT 2000,
+  water_step_ml  INTEGER NOT NULL DEFAULT 1000,   -- volume ajouté par le bouton « + »
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token       TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS food_entries (
+  id             SERIAL PRIMARY KEY,
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day            DATE NOT NULL,
+  meal           TEXT NOT NULL CHECK (meal IN ('breakfast', 'lunch', 'dinner', 'snack')),
+  barcode        TEXT,
+  name           TEXT NOT NULL,
+  brand          TEXT,
+  image_url      TEXT,
+  quantity_g     NUMERIC(8, 2) NOT NULL CHECK (quantity_g > 0),
+  kcal_100g      NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  proteins_100g  NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  carbs_100g     NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  fat_100g       NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS food_entries_user_day ON food_entries (user_id, day);
+
+CREATE TABLE IF NOT EXISTS water_entries (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day         DATE NOT NULL,
+  amount_ml   INTEGER NOT NULL CHECK (amount_ml > 0),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS water_entries_user_day ON water_entries (user_id, day);

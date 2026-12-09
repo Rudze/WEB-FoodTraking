@@ -1,0 +1,16 @@
+{
+  "name": "foodtracking",
+  "private": true,
+  "description": "Self-hosted food & water tracker (Open Food Facts + PostgreSQL)",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch --env-file=.env server/index.js"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.0"
+  }
+}

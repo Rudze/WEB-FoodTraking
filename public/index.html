@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="FoodTracking : journal alimentaire et suivi de l'eau.">
+  <meta name="theme-color" content="#121212">
+
+  <!-- 1. Titre de l'onglet du navigateur -->
+  <title>FoodTracking</title>
+
+  <!-- 2. Icône de l'onglet -->
+  <link rel="icon" href="./assets/images/favicon.svg" type="image/svg+xml">
+
+  <!-- 3. Police Poppins (Google Fonts) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <!-- 4. Styles du site -->
+  <link rel="stylesheet" href="./assets/css/style.css">
+</head>
+
+<body class="is-loading">
+
+  <!--
+    #FOND DÉCORATIF
+    Halos flous + grille de points qui s'allume autour de la souris.
+  -->
+  <div class="bg-fx" data-bg-fx aria-hidden="true">
+    <span class="bg-blob bg-blob-1"></span>
+    <span class="bg-blob bg-blob-2"></span>
+    <span class="bg-blob bg-blob-3"></span>
+    <div class="bg-dots"></div>
+    <div class="bg-dots bg-dots-lit"></div>
+  </div>
+
+
+  <main>
+
+    <!--
+      #PANNEAU DE GAUCHE (sidebar)
+      Utilisateur connecté + résumé du jour choisi.
+    -->
+    <aside class="sidebar" data-sidebar>
+
+      <div class="sidebar-info">
+
+        <figure class="avatar-box">
+          <img src="./assets/images/logo.svg" alt="Logo FoodTracking" width="80">
+        </figure>
+
+        <div class="info-content">
+          <h1 class="name" title="FoodTracking" data-user-name>FoodTracking</h1>
+          <p class="title">Suivi alimentaire</p>
+        </div>
+
+        <button class="info_more-btn" data-sidebar-btn aria-label="Afficher plus d'infos">
+          <span>Plus</span>
+          <ion-icon name="chevron-down"></ion-icon>
+        </button>
+
+      </div>
+
+      <div class="sidebar-info_more">
+
+        <div class="separator"></div>
+
+        <!-- Résumé du jour choisi (rempli par app.js) -->
+        <ul class="contacts-list">
+
+          <li class="contact-item">
+            <div class="icon-box"><ion-icon name="calendar-outline"></ion-icon></div>
+            <div class="contact-info">
+              <p class="contact-title">Jour</p>
+              <address data-side-day>—</address>
+            </div>
+          </li>
+
+          <li class="contact-item">
+            <div class="icon-box"><ion-icon name="flame-outline"></ion-icon></div>
+            <div class="contact-info">
+              <p class="contact-title">Calories</p>
+              <address data-side-kcal>—</address>
+            </div>
+          </li>
+
+          <li class="contact-item">
+            <div class="icon-box"><ion-icon name="water-outline"></ion-icon></div>
+            <div class="contact-info">
+              <p class="contact-title">Eau</p>
+              <address data-side-water>—</address>
+            </div>
+          </li>
+
+          <li class="contact-item">
+            <div class="icon-box"><ion-icon name="nutrition-outline"></ion-icon></div>
+            <div class="contact-info">
+              <p class="contact-title">Prot. · Gluc. · Lip.</p>
+              <address data-side-macros>—</address>
+            </div>
+          </li>
+
+        </ul>
+
+        <div class="separator"></div>
+
+        <button class="logout-btn" data-logout>
+          <ion-icon name="log-out-outline"></ion-icon>
+          <span>Se déconnecter</span>
+        </button>
+
+        <p class="sidebar-footer">© <span data-year></span> FoodTracking · données <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a></p>
+
+      </div>
+
+    </aside>
+
+
+    <!--
+      #CONTENU DE DROITE
+      Un bouton de navbar (data-nav-link="x") affiche l'<article data-page="x">.
+    -->
+    <div class="main-content">
+
+      <nav class="navbar">
+        <ul class="navbar-list">
+          <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
+          <li class="navbar-item"><button class="navbar-link" data-nav-link="eau">Eau</button></li>
+          <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
+        </ul>
+      </nav>
+
+
+      <!-- ===== PAGE : CONNEXION (visible seulement hors connexion) ===== -->
+      <article data-page="connexion">
+
+        <header>
+          <h2 class="h2 article-title" data-auth-title>Connexion</h2>
+        </header>
+
+        <section class="text-block">
+          <p>Note tes repas avec la base <strong>Open Food Facts</strong> (recherche ou code-barres) et suis l'eau que tu bois, jour par jour.</p>
+        </section>
+
+        <form class="form auth-form" data-auth-form data-mode="login">
+
+          <div class="input-wrapper">
+            <input type="text" name="name" class="form-input" placeholder="Prénom" autocomplete="given-name" data-signup-only>
+            <input type="email" name="email" class="form-input" placeholder="E-mail" autocomplete="email" required>
+            <input type="password" name="password" class="form-input" placeholder="Mot de passe" autocomplete="current-password" minlength="8" required>
+          </div>
+
+          <p class="form-error" data-auth-error role="alert"></p>
+
+          <div class="form-actions">
+            <button type="button" class="link-btn" data-auth-switch>Pas de compte ? Créer un compte</button>
+            <button class="form-btn" type="submit">
+              <ion-icon name="log-in-outline"></ion-icon>
+              <span data-auth-submit>Se connecter</span>
+            </button>
+          </div>
+
+        </form>
+
+      </article>
+
+
+      <!-- ===== PAGE : JOURNAL ===== -->
+      <article class="active" data-page="journal">
+
+        <header>
+          <h2 class="h2 article-title">Journal</h2>
+        </header>
+
+        <!-- Sélecteur de jour (partagé entre Journal et Eau) -->
+        <div class="day-bar" data-day-bar>
+          <button class="icon-btn" data-day-prev aria-label="Jour précédent"><ion-icon name="chevron-back"></ion-icon></button>
+          <button class="day-label" data-day-open><ion-icon name="calendar-outline"></ion-icon><span data-day-label>—</span></button>
+          <button class="icon-btn" data-day-next aria-label="Jour suivant"><ion-icon name="chevron-forward"></ion-icon></button>
+          <button class="chip" data-day-today>Aujourd'hui</button>
+        </div>
+
+        <!-- Résumé calories + macros -->
+        <section class="summary card">
+          <div class="summary-main">
+            <p class="summary-value"><span data-kcal-total>0</span> <small>/ <span data-kcal-goal>2000</span> kcal</small></p>
+            <p class="summary-sub" data-kcal-left>—</p>
+          </div>
+          <div class="progress"><span class="progress-bar" data-kcal-bar></span></div>
+          <ul class="macros">
+            <li class="macro macro-protein"><span>Protéines</span><strong data-macro="proteins">0 g</strong></li>
+            <li class="macro macro-carbs"><span>Glucides</span><strong data-macro="carbs">0 g</strong></li>
+            <li class="macro macro-fat"><span>Lipides</span><strong data-macro="fat">0 g</strong></li>
+          </ul>
+        </section>
+
+        <!-- Les 4 repas (remplis par app.js) -->
+        <div class="meals" data-meals></div>
+
+      </article>
+
+
+      <!-- ===== PAGE : EAU ===== -->
+      <article data-page="eau">
+
+        <header>
+          <h2 class="h2 article-title">Eau</h2>
+        </header>
+
+        <div class="day-bar" data-day-bar>
+          <button class="icon-btn" data-day-prev aria-label="Jour précédent"><ion-icon name="chevron-back"></ion-icon></button>
+          <button class="day-label" data-day-open><ion-icon name="calendar-outline"></ion-icon><span data-day-label>—</span></button>
+          <button class="icon-btn" data-day-next aria-label="Jour suivant"><ion-icon name="chevron-forward"></ion-icon></button>
+          <button class="chip" data-day-today>Aujourd'hui</button>
+        </div>
+
+        <section class="water card">
+
+          <div class="water-gauge" data-water-gauge style="--fill: 0%">
+            <div class="water-fill"></div>
+            <div class="water-text">
+              <strong data-water-total>0 L</strong>
+              <span>sur <span data-water-goal>2 L</span></span>
+            </div>
+          </div>
+
+          <div class="water-actions">
+            <button class="icon-btn icon-btn-lg" data-water-undo aria-label="Retirer le dernier ajout"><ion-icon name="remove"></ion-icon></button>
+            <button class="water-add" data-water-add>
+              <ion-icon name="add"></ion-icon>
+              <span data-water-step>1 L</span>
+            </button>
+          </div>
+
+          <p class="water-hint">Chaque appui sur <strong>+</strong> ajoute <span data-water-step>1 L</span>. Change ce volume dans <button class="link-btn" data-goto="reglages">Réglages</button>.</p>
+
+        </section>
+
+        <h3 class="h3 section-title">Historique du jour</h3>
+        <ul class="entry-list" data-water-list></ul>
+
+      </article>
+
+
+      <!-- ===== PAGE : RÉGLAGES ===== -->
+      <article data-page="reglages">
+
+        <header>
+          <h2 class="h2 article-title">Réglages</h2>
+        </header>
+
+        <form class="form" data-settings-form>
+
+          <h3 class="h3 section-title">Profil</h3>
+          <div class="input-wrapper">
+            <label class="field"><span>Prénom</span>
+              <input type="text" name="name" class="form-input" required maxlength="60">
+            </label>
+            <label class="field"><span>Objectif calories (kcal / jour)</span>
+              <input type="number" name="kcal_goal" class="form-input" min="500" max="10000" step="50" required>
+            </label>
+          </div>
+
+          <h3 class="h3 section-title">Eau</h3>
+          <div class="input-wrapper">
+            <label class="field"><span>Volume ajouté par le bouton + (mL)</span>
+              <input type="number" name="water_step_ml" class="form-input" min="10" max="5000" step="10" required list="water-presets">
+            </label>
+            <label class="field"><span>Objectif d'eau (mL / jour)</span>
+              <input type="number" name="water_goal_ml" class="form-input" min="100" max="10000" step="50" required>
+            </label>
+          </div>
+          <datalist id="water-presets">
+            <option value="250">Verre</option>
+            <option value="330">Canette</option>
+            <option value="500">Petite bouteille</option>
+            <option value="750">Gourde</option>
+            <option value="1000">Bouteille 1 L</option>
+            <option value="1500">Bouteille 1,5 L</option>
+          </datalist>
+
+          <div class="form-actions">
+            <p class="form-status" data-settings-status role="status"></p>
+            <button class="form-btn" type="submit">
+              <ion-icon name="save-outline"></ion-icon>
+              <span>Enregistrer</span>
+            </button>
+          </div>
+
+        </form>
+
+      </article>
+
+    </div>
+
+  </main>
+
+
+  <!--
+    #FENÊTRE : CALENDRIER
+  -->
+  <dialog class="modal calendar-modal" data-calendar>
+    <div class="calendar-head">
+      <button class="icon-btn" data-cal-prev aria-label="Mois précédent"><ion-icon name="chevron-back"></ion-icon></button>
+      <h3 class="h4" data-cal-title>—</h3>
+      <button class="icon-btn" data-cal-next aria-label="Mois suivant"><ion-icon name="chevron-forward"></ion-icon></button>
+    </div>
+    <div class="calendar-grid calendar-weekdays">
+      <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+    </div>
+    <div class="calendar-grid" data-cal-days></div>
+    <div class="modal-actions">
+      <button class="chip" data-cal-today>Aujourd'hui</button>
+      <button class="chip" data-close>Fermer</button>
+    </div>
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : AJOUTER UN ALIMENT
+    Étape 1 : recherche / scan. Étape 2 : quantité.
+  -->
+  <dialog class="modal food-modal" data-food-modal>
+
+    <header class="modal-head">
+      <h3 class="h3" data-food-title>Ajouter</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+
+    <!-- Étape 1 : recherche -->
+    <div class="food-step" data-step="search">
+      <form class="search-bar" data-search-form>
+        <ion-icon name="search-outline"></ion-icon>
+        <input type="search" class="search-input" name="q" placeholder="Rechercher un aliment ou un code-barres" autocomplete="off" data-search-input>
+        <button type="button" class="icon-btn" data-scan-btn aria-label="Scanner un code-barres"><ion-icon name="barcode-outline"></ion-icon></button>
+      </form>
+
+      <div class="scanner" data-scanner hidden>
+        <div id="scanner-view"></div>
+        <button class="chip" data-scan-stop>Arrêter le scan</button>
+      </div>
+
+      <p class="food-status" data-food-status></p>
+      <ul class="result-list" data-results></ul>
+    </div>
+
+    <!-- Étape 2 : quantité -->
+    <div class="food-step" data-step="detail" hidden>
+      <div class="product">
+        <figure class="product-img" data-product-img></figure>
+        <div>
+          <h4 class="h4" data-product-name>—</h4>
+          <p class="product-brand" data-product-brand></p>
+          <p class="product-brand" data-product-per100></p>
+        </div>
+      </div>
+
+      <form class="form" data-add-form>
+        <label class="field"><span>Quantité (g ou mL)</span>
+          <input type="number" name="quantity" class="form-input" min="0.1" step="any" required data-qty>
+        </label>
+        <div class="qty-presets" data-qty-presets></div>
+
+        <ul class="macros macros-preview">
+          <li class="macro"><span>Calories</span><strong data-preview="kcal">0</strong></li>
+          <li class="macro macro-protein"><span>Protéines</span><strong data-preview="proteins">0 g</strong></li>
+          <li class="macro macro-carbs"><span>Glucides</span><strong data-preview="carbs">0 g</strong></li>
+          <li class="macro macro-fat"><span>Lipides</span><strong data-preview="fat">0 g</strong></li>
+        </ul>
+
+        <div class="form-actions">
+          <button type="button" class="link-btn" data-back>← Retour</button>
+          <button class="form-btn" type="submit">
+            <ion-icon name="add"></ion-icon>
+            <span>Ajouter</span>
+          </button>
+        </div>
+      </form>
+    </div>
+
+  </dialog>
+
+
+  <!-- Petit message en bas de l'écran -->
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
+
+
+  <!-- Scripts du site : script.js = template (panneau, navigation, fond), app.js = l'application -->
+  <script src="./assets/js/script.js"></script>
+  <script src="./assets/js/app.js"></script>
+
+  <!-- Icônes ionicons : https://ionic.io/ionicons -->
+  <script type="module" src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.esm.js"></script>
+  <script nomodule src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.js"></script>
+
+</body>
+
+</html>
