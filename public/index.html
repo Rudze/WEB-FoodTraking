@@ -128,6 +128,7 @@
         <ul class="navbar-list">
           <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="eau">Eau</button></li>
+          <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
         </ul>
       </nav>
@@ -244,6 +245,24 @@
       </article>
 
 
+      <!-- ===== PAGE : RECETTES ===== -->
+      <article data-page="recettes">
+
+        <header>
+          <h2 class="h2 article-title">Recettes</h2>
+        </header>
+
+        <section class="text-block">
+          <p>Enregistre tes plats avec leurs aliments et quantités : au moment d'ajouter un repas, l'onglet <strong>Recettes</strong> ajoute tout d'un coup.</p>
+        </section>
+
+        <button class="add-btn" data-recipe-new><ion-icon name="add"></ion-icon><span>Nouvelle recette</span></button>
+
+        <ul class="recipe-grid" data-recipe-list></ul>
+
+      </article>
+
+
       <!-- ===== PAGE : RÉGLAGES ===== -->
       <article data-page="reglages">
 
@@ -345,6 +364,43 @@
       <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
     </header>
 
+    <!-- Onglets : recherche / favoris / recettes -->
+    <div class="tabs" data-tabs>
+      <button type="button" class="tab active" data-tab="search"><ion-icon name="search-outline"></ion-icon><span>Rechercher</span></button>
+      <button type="button" class="tab" data-tab="favorites"><ion-icon name="star-outline"></ion-icon><span>Favoris</span></button>
+      <button type="button" class="tab" data-tab="recipes"><ion-icon name="book-outline"></ion-icon><span>Recettes</span></button>
+    </div>
+
+    <!-- Onglet favoris -->
+    <div class="food-step" data-step="favorites" hidden>
+      <ul class="result-list" data-favorites></ul>
+    </div>
+
+    <!-- Onglet recettes : « Ajouter » = quantités de la recette, clic sur la ligne = modifier avant d'ajouter -->
+    <div class="food-step" data-step="recipes" hidden>
+      <ul class="result-list" data-recipe-picks></ul>
+    </div>
+
+    <!-- Une recette : quantités modifiables avant l'ajout -->
+    <div class="food-step" data-step="recipe" hidden>
+      <div class="product">
+        <figure class="product-img" data-recipe-pick-img></figure>
+        <div>
+          <h4 class="h4" data-recipe-pick-name>—</h4>
+          <p class="product-brand">Change les quantités ou retire un aliment, juste pour ce repas.</p>
+        </div>
+      </div>
+      <ul class="entry-list" data-recipe-pick-items></ul>
+      <p class="recipe-total" data-recipe-pick-total></p>
+      <div class="form-actions">
+        <button type="button" class="link-btn" data-back="recipes">← Retour</button>
+        <button type="button" class="form-btn" data-recipe-pick-add>
+          <ion-icon name="add"></ion-icon>
+          <span>Ajouter au repas</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Étape 1 : recherche -->
     <div class="food-step" data-step="search">
       <form class="search-bar" data-search-form>
@@ -398,6 +454,11 @@
           </label>
         </div>
 
+        <label class="check" data-off-contrib hidden>
+          <input type="checkbox" name="send_off" checked>
+          <span>Envoyer aussi à <strong>Open Food Facts</strong> (code-barres obligatoire)</span>
+        </label>
+
         <p class="form-error" data-create-error role="alert"></p>
 
         <div class="form-actions">
@@ -414,11 +475,12 @@
     <div class="food-step" data-step="detail" hidden>
       <div class="product">
         <figure class="product-img" data-product-img></figure>
-        <div>
+        <div class="product-info">
           <h4 class="h4" data-product-name>—</h4>
           <p class="product-brand" data-product-brand></p>
           <p class="product-brand" data-product-per100></p>
         </div>
+        <button type="button" class="icon-btn fav-btn" data-fav-toggle aria-label="Ajouter aux favoris"><ion-icon name="star-outline"></ion-icon></button>
       </div>
 
       <form class="form" data-add-form>
@@ -439,11 +501,59 @@
           <button type="button" class="link-btn link-danger" data-custom-delete hidden>Supprimer de la base</button>
           <button class="form-btn" type="submit">
             <ion-icon name="add"></ion-icon>
-            <span>Ajouter</span>
+            <span data-add-label>Ajouter</span>
           </button>
         </div>
       </form>
     </div>
+
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : CRÉER / MODIFIER UNE RECETTE
+  -->
+  <dialog class="modal recipe-modal" data-recipe-modal>
+
+    <header class="modal-head">
+      <h3 class="h3" data-recipe-title>Nouvelle recette</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+
+    <form class="form" data-recipe-form>
+
+      <div class="avatar-settings">
+        <figure class="recipe-photo" data-recipe-photo><ion-icon name="image-outline"></ion-icon></figure>
+        <div class="avatar-actions">
+          <label class="chip avatar-upload">
+            <ion-icon name="camera-outline"></ion-icon>
+            <span>Photo de la recette</span>
+            <input type="file" accept="image/*" data-recipe-photo-input hidden>
+          </label>
+          <button type="button" class="chip" data-recipe-photo-remove hidden>Retirer la photo</button>
+        </div>
+      </div>
+
+      <label class="field recipe-name"><span>Nom de la recette *</span>
+        <input type="text" name="name" class="form-input" required maxlength="120" placeholder="Ex. Pâtes bolognaise">
+      </label>
+
+      <h3 class="h3 section-title">Aliments</h3>
+      <ul class="entry-list" data-recipe-items></ul>
+      <button type="button" class="add-btn" data-recipe-add-food><ion-icon name="add"></ion-icon><span>Ajouter un aliment</span></button>
+      <p class="recipe-total" data-recipe-total></p>
+
+      <p class="form-error" data-recipe-error role="alert"></p>
+
+      <div class="form-actions">
+        <button type="button" class="link-btn link-danger" data-recipe-delete hidden>Supprimer la recette</button>
+        <button class="form-btn" type="submit">
+          <ion-icon name="save-outline"></ion-icon>
+          <span>Enregistrer</span>
+        </button>
+      </div>
+
+    </form>
 
   </dialog>
 

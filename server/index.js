@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import express from 'express';
-import { query, migrate } from './db.js';
+import { pool, query, migrate } from './db.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const COOKIE = 'ft_session';
@@ -12,6 +12,9 @@ const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';
 const ALLOW_SIGNUP = process.env.ALLOW_SIGNUP !== 'false';
 const OFF_UA = 'FoodTracking/1.0 (self-hosted)';
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
+// Compte Open Food Facts pour y envoyer les aliments créés (facultatif)
+const OFF_USER = process.env.OFF_USER || '';
+const OFF_PASSWORD = process.env.OFF_PASSWORD || '';
 
 const scrypt = promisify(crypto.scrypt);
 const app = express();
@@ -86,6 +89,7 @@ const publicUser = (u) => ({
   kcal_goal: u.kcal_goal, water_goal_ml: u.water_goal_ml, water_step_ml: u.water_step_ml,
   // Version de la photo (null = pas de photo) : sert à vider le cache du navigateur
   avatar_version: u.avatar_updated_at ? new Date(u.avatar_updated_at).getTime() : null,
+  off_contrib: Boolean(OFF_USER && OFF_PASSWORD),
 });
 
 // Limite simple anti-force brute sur la connexion / l'inscription (par IP)
@@ -219,29 +223,71 @@ app.get('/api/foods', auth, route(async (req, res) => {
   res.json(rows);
 }));
 
-app.post('/api/foods', auth, route(async (req, res) => {
-  const b = req.body;
-  if (!isDay(b.day)) throw new HttpError(400, 'Jour invalide');
-  if (!MEALS.includes(b.meal)) throw new HttpError(400, 'Repas invalide');
-  const name = text(b.name, 200);
+// Fiche d'aliment nettoyée (journal, favoris, recettes)
+function cleanItem(b) {
+  const name = text(b?.name, 200);
   if (!name) throw new HttpError(400, 'Nom requis');
   const image = text(b.image_url, 500);
+  return {
+    source: b.source === 'custom' ? 'custom' : 'off',
+    custom_id: Number.isInteger(b.custom_id) ? b.custom_id : null,
+    barcode: text(String(b.barcode ?? ''), 40),
+    name,
+    brand: text(b.brand, 200),
+    image_url: image && image.startsWith('https://') ? image : null,
+    serving_g: b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000, fallback: null }) : null,
+    kcal_100g: num(b.kcal_100g, { fallback: 0, max: 1000 }),
+    proteins_100g: num(b.proteins_100g, { fallback: 0, max: 100 }),
+    carbs_100g: num(b.carbs_100g, { fallback: 0, max: 100 }),
+    fat_100g: num(b.fat_100g, { fallback: 0, max: 100 }),
+  };
+}
 
-  const { rows } = await query(
+async function insertFood(db, userId, day, meal, raw) {
+  const f = cleanItem(raw);
+  const { rows } = await db.query(
     `INSERT INTO food_entries
        (user_id, day, meal, barcode, name, brand, image_url, quantity_g, kcal_100g, proteins_100g, carbs_100g, fat_100g)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
     [
-      req.user.id, b.day, b.meal, text(b.barcode, 40), name, text(b.brand, 200),
-      image && image.startsWith('https://') ? image : null,
-      num(b.quantity_g, { min: 0.1, max: 10000 }),
-      num(b.kcal_100g, { fallback: 0, max: 1000 }),
-      num(b.proteins_100g, { fallback: 0, max: 100 }),
-      num(b.carbs_100g, { fallback: 0, max: 100 }),
-      num(b.fat_100g, { fallback: 0, max: 100 }),
+      userId, day, meal, f.barcode, f.name, f.brand, f.image_url,
+      num(raw.quantity_g, { min: 0.1, max: 10000 }),
+      f.kcal_100g, f.proteins_100g, f.carbs_100g, f.fat_100g,
     ],
   );
-  res.status(201).json(rows[0]);
+  return rows[0];
+}
+
+function checkDayMeal(b) {
+  if (!isDay(b.day)) throw new HttpError(400, 'Jour invalide');
+  if (!MEALS.includes(b.meal)) throw new HttpError(400, 'Repas invalide');
+}
+
+app.post('/api/foods', auth, route(async (req, res) => {
+  checkDayMeal(req.body);
+  res.status(201).json(await insertFood({ query }, req.user.id, req.body.day, req.body.meal, req.body));
+}));
+
+// Plusieurs aliments d'un coup (recette) : tout ou rien
+app.post('/api/foods/batch', auth, route(async (req, res) => {
+  const b = req.body;
+  checkDayMeal(b);
+  if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 100) {
+    throw new HttpError(400, 'Liste d\'aliments invalide');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const rows = [];
+    for (const item of b.items) rows.push(await insertFood(client, req.user.id, b.day, b.meal, item));
+    await client.query('COMMIT');
+    res.status(201).json(rows);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }));
 
 app.patch('/api/foods/:id', auth, route(async (req, res) => {
@@ -417,8 +463,52 @@ app.post('/api/custom-foods', auth, route(async (req, res) => {
     ],
   );
   if (!rows[0]) throw new HttpError(409, 'Un aliment existe déjà avec ce code-barres');
-  res.status(201).json(customProduct(rows[0]));
+
+  // Envoi facultatif à Open Food Facts (il faut un code-barres et le compte OFF configuré)
+  let off = null;
+  if (b.send_off && OFF_USER && OFF_PASSWORD) {
+    off = barcode ? await contributeToOff(rows[0]) : { ok: false, message: 'Code-barres requis pour Open Food Facts' };
+  }
+  res.status(201).json({ ...customProduct(rows[0]), off });
 }));
+
+async function contributeToOff(food) {
+  const form = new URLSearchParams({
+    code: food.barcode,
+    user_id: OFF_USER,
+    password: OFF_PASSWORD,
+    lc: 'fr',
+    lang: 'fr',
+    product_name: food.name,
+    brands: food.brand || '',
+    nutrition_data_per: '100g',
+    'nutriment_energy-kcal': String(food.kcal_100g),
+    'nutriment_energy-kcal_unit': 'kcal',
+    nutriment_proteins: String(food.proteins_100g),
+    nutriment_proteins_unit: 'g',
+    nutriment_carbohydrates: String(food.carbs_100g),
+    nutriment_carbohydrates_unit: 'g',
+    nutriment_fat: String(food.fat_100g),
+    nutriment_fat_unit: 'g',
+    comment: 'Ajouté depuis FoodTracking',
+  });
+  if (food.serving_g) form.set('serving_size', `${food.serving_g} g`);
+  try {
+    const response = await fetch('https://world.openfoodfacts.org/cgi/product_jqm2.pl', {
+      method: 'POST',
+      headers: { 'User-Agent': OFF_UA, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form,
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.status === 1) return { ok: true, message: 'Envoyé à Open Food Facts' };
+    console.error('Open Food Facts a refusé l\'ajout :', response.status, data.status_verbose);
+    return { ok: false, message: `Open Food Facts a refusé l'ajout (${data.status_verbose || response.status})` };
+  } catch (err) {
+    console.error('Open Food Facts injoignable :', err.message);
+    return { ok: false, message: 'Open Food Facts injoignable' };
+  }
+}
 
 app.delete('/api/custom-foods/:id', auth, route(async (req, res) => {
   const { rowCount } = await query(
@@ -430,7 +520,156 @@ app.delete('/api/custom-foods/:id', auth, route(async (req, res) => {
 
 
 /* -------------------------------------------------
-   7. SITE + ERREURS
+   7. FAVORIS
+------------------------------------------------- */
+
+// Clé unique d'un aliment : code-barres, sinon aliment perso, sinon nom
+function itemKey(f) {
+  if (f.barcode) return `b:${f.barcode}`;
+  if (f.custom_id) return `c:${f.custom_id}`;
+  return `n:${f.name.toLowerCase()}|${(f.brand || '').toLowerCase()}`;
+}
+
+app.get('/api/favorites', auth, route(async (req, res) => {
+  const { rows } = await query(
+    'SELECT id, key, product FROM favorite_foods WHERE user_id = $1 ORDER BY product->>\'name\'',
+    [req.user.id],
+  );
+  res.json(rows.map((r) => ({ ...r.product, favorite_id: r.id, key: r.key })));
+}));
+
+app.post('/api/favorites', auth, route(async (req, res) => {
+  const product = cleanItem(req.body);
+  const key = itemKey(product);
+  const { rows } = await query(
+    `INSERT INTO favorite_foods (user_id, key, product) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, key) DO UPDATE SET product = EXCLUDED.product RETURNING id, key, product`,
+    [req.user.id, key, product],
+  );
+  res.status(201).json({ ...rows[0].product, favorite_id: rows[0].id, key: rows[0].key });
+}));
+
+app.delete('/api/favorites/:id', auth, route(async (req, res) => {
+  await query('DELETE FROM favorite_foods WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id]);
+  res.status(204).end();
+}));
+
+
+/* -------------------------------------------------
+   8. RECETTES
+------------------------------------------------- */
+
+const recipeImageVersion = (r) => (r.image_updated_at ? new Date(r.image_updated_at).getTime() : null);
+
+async function loadRecipes(userId, recipeId = null) {
+  const { rows } = await query(
+    `SELECT r.id, r.name, r.image_updated_at,
+            COALESCE(json_agg(json_build_object('product', i.product, 'quantity_g', i.quantity_g) ORDER BY i.position)
+                     FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+     FROM recipes r LEFT JOIN recipe_items i ON i.recipe_id = r.id
+     WHERE r.user_id = $1 AND ($2::int IS NULL OR r.id = $2)
+     GROUP BY r.id ORDER BY r.name`,
+    [userId, recipeId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    image_version: recipeImageVersion(r),
+    items: r.items.map((i) => ({ ...i.product, quantity_g: Number(i.quantity_g) })),
+  }));
+}
+
+// Enregistre nom + aliments (remplace la liste existante)
+async function saveRecipe(userId, recipeId, body) {
+  const name = text(body.name, 120);
+  if (!name) throw new HttpError(400, 'Nom de la recette requis');
+  if (!Array.isArray(body.items) || body.items.length === 0) throw new HttpError(400, 'Ajoute au moins un aliment');
+  if (body.items.length > 100) throw new HttpError(400, 'Trop d\'aliments');
+  const items = body.items.map((i) => ({ product: cleanItem(i), quantity_g: num(i.quantity_g, { min: 0.1, max: 10000 }) }));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let id = recipeId;
+    if (id) {
+      const { rowCount } = await client.query(
+        'UPDATE recipes SET name = $3, updated_at = now() WHERE id = $1 AND user_id = $2', [id, userId, name],
+      );
+      if (!rowCount) throw new HttpError(404, 'Recette introuvable');
+      await client.query('DELETE FROM recipe_items WHERE recipe_id = $1', [id]);
+    } else {
+      const { rows } = await client.query(
+        'INSERT INTO recipes (user_id, name) VALUES ($1, $2) RETURNING id', [userId, name],
+      );
+      id = rows[0].id;
+    }
+    for (const [position, item] of items.entries()) {
+      await client.query(
+        'INSERT INTO recipe_items (recipe_id, position, product, quantity_g) VALUES ($1, $2, $3, $4)',
+        [id, position, item.product, item.quantity_g],
+      );
+    }
+    await client.query('COMMIT');
+    return id;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+app.get('/api/recipes', auth, route(async (req, res) => res.json(await loadRecipes(req.user.id))));
+
+app.post('/api/recipes', auth, route(async (req, res) => {
+  const id = await saveRecipe(req.user.id, null, req.body);
+  res.status(201).json((await loadRecipes(req.user.id, id))[0]);
+}));
+
+app.put('/api/recipes/:id', auth, route(async (req, res) => {
+  const id = await saveRecipe(req.user.id, Number(req.params.id), req.body);
+  res.json((await loadRecipes(req.user.id, id))[0]);
+}));
+
+app.delete('/api/recipes/:id', auth, route(async (req, res) => {
+  await query('DELETE FROM recipes WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id]);
+  res.status(204).end();
+}));
+
+// Photo de la recette (redimensionnée par le navigateur)
+app.put('/api/recipes/:id/image', auth, express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '800kb' }),
+  route(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
+    const { rows } = await query(
+      `UPDATE recipes SET image = $3, image_updated_at = now() WHERE id = $1 AND user_id = $2
+       RETURNING image_updated_at`,
+      [Number(req.params.id), req.user.id, req.body],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
+    res.json({ image_version: recipeImageVersion(rows[0]) });
+  }));
+
+app.delete('/api/recipes/:id/image', auth, route(async (req, res) => {
+  await query(
+    'UPDATE recipes SET image = NULL, image_updated_at = NULL WHERE id = $1 AND user_id = $2',
+    [Number(req.params.id), req.user.id],
+  );
+  res.json({ image_version: null });
+}));
+
+app.get('/api/recipes/:id/image', auth, route(async (req, res) => {
+  const { rows } = await query(
+    'SELECT image FROM recipes WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id],
+  );
+  if (!rows[0]?.image) throw new HttpError(404, 'Pas de photo');
+  const buf = rows[0].image;
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
+}));
+
+
+/* -------------------------------------------------
+   9. SITE + ERREURS
 ------------------------------------------------- */
 
 app.get('/healthz', (_req, res) => res.send('ok'));

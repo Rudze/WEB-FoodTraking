@@ -28,6 +28,9 @@ const state = {
   calMonth: null,           // mois affiché dans le calendrier (Date au 1er)
   meal: null,               // repas en cours d'ajout
   product: null,            // produit choisi dans la fenêtre d'ajout
+  pick: null,               // null = ajout au repas ; 'recipe' = ajout à la recette en cours d'édition
+  favorites: [],
+  recipes: [],
 };
 
 // Date locale → 'YYYY-MM-DD'
@@ -135,8 +138,10 @@ function onLogin(user) {
   document.body.classList.remove('is-guest', 'is-loading');
   renderUser();
   const page = location.hash.slice(1);
-  showPage(['journal', 'eau', 'reglages'].includes(page) ? page : 'journal');
+  showPage(['journal', 'eau', 'recettes', 'reglages'].includes(page) ? page : 'journal');
   loadDay();
+  loadFavorites();
+  loadRecipes();
 }
 
 function logoutLocal() {
@@ -229,7 +234,13 @@ $('[data-cal-today]').addEventListener('click', () => { calendar.close(); setDay
 // Fermer les fenêtres : bouton data-close ou clic sur le fond
 $$('dialog').forEach((dialog) => {
   $$('[data-close]', dialog).forEach((btn) => btn.addEventListener('click', () => dialog.close()));
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  // Clic en dehors de la boîte (sur le fond) : fermer
+  dialog.addEventListener('click', (event) => {
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  });
 });
 
 
@@ -368,13 +379,29 @@ let searchId = 0;
 let found = [];
 let missingBarcode = null;   // dernier code-barres introuvable : pré-rempli à la création
 
+const TAB_STEPS = ['search', 'favorites', 'recipes'];
+
 function showStep(step) {
   $$('[data-step]', foodModal).forEach((el) => { el.hidden = el.dataset.step !== step; });
+  // Les onglets restent visibles sur les 3 listes (pas sur les écrans détail / création)
+  $('[data-tabs]').hidden = !TAB_STEPS.includes(step);
+  $$('[data-tab]').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === step));
+  if (step === 'favorites') renderFavoritePicks();
+  if (step === 'recipes') renderRecipePicks();
+  if (step !== 'search') stopScanner();
 }
 
-function openFoodModal(mealId) {
+$$('[data-tab]').forEach((tab) => tab.addEventListener('click', () => showStep(tab.dataset.tab)));
+
+function openFoodModal(mealId, pick = null) {
   state.meal = mealId;
-  $('[data-food-title]').textContent = `Ajouter : ${MEALS.find((m) => m.id === mealId).label}`;
+  state.pick = pick;
+  $('[data-food-title]').textContent = pick === 'recipe'
+    ? 'Ajouter à la recette'
+    : `Ajouter : ${MEALS.find((m) => m.id === mealId).label}`;
+  $('[data-add-label]').textContent = pick === 'recipe' ? 'Ajouter à la recette' : 'Ajouter';
+  // Pas de recette dans une recette
+  $('[data-tab="recipes"]').hidden = pick === 'recipe';
   showStep('search');
   searchInput.value = '';
   results.innerHTML = '';
@@ -444,7 +471,11 @@ async function lookupBarcode(code) {
 }
 
 function showProduct(product) {
+  // Retour vers la liste d'où vient le produit
+  const current = $$('[data-step]', foodModal).find((el) => !el.hidden)?.dataset.step;
+  state.backStep = TAB_STEPS.includes(current) ? current : 'search';
   state.product = product;
+  renderFavButton();
   const img = $('[data-product-img]');
   img.innerHTML = product.image_url
     ? `<img src="${esc(product.image_url)}" alt="">`
@@ -485,7 +516,7 @@ $('[data-qty-presets]').addEventListener('click', (event) => {
   updatePreview();
 });
 
-$$('[data-back]').forEach((btn) => btn.addEventListener('click', () => showStep('search')));
+$$('[data-back]').forEach((btn) => btn.addEventListener('click', () => showStep(btn.dataset.back || state.backStep || 'search')));
 
 
 /* --- Créer un aliment absent d'Open Food Facts (gardé dans notre base) --- */
@@ -498,6 +529,7 @@ $('[data-create-open]').addEventListener('click', () => {
   const q = searchInput.value.trim();
   if (q && !/^\d+$/.test(q)) createForm.name.value = q;
   createForm.barcode.value = missingBarcode || (/^\d{8,14}$/.test(q) ? q : '');
+  $('[data-off-contrib]').hidden = !state.user.off_contrib;
   stopScanner();
   showStep('create');
   createForm.name.focus();
@@ -510,7 +542,7 @@ createForm.addEventListener('submit', async (event) => {
   );
   try {
     const product = await api('/custom-foods', { method: 'POST', body });
-    toast(`${product.name} créé`);
+    toast(product.off ? `${product.name} créé · ${product.off.message}` : `${product.name} créé`);
     missingBarcode = null;
     showProduct(product);
   } catch (err) {
@@ -532,6 +564,12 @@ $('[data-custom-delete]').addEventListener('click', async () => {
 $('[data-add-form]').addEventListener('submit', async (event) => {
   event.preventDefault();
   const p = state.product;
+  if (state.pick === 'recipe') {
+    editor.items.push({ ...productFields(p), quantity_g: Number($('[data-qty]').value) });
+    renderEditorItems();
+    foodModal.close();
+    return;
+  }
   try {
     const entry = await api('/foods', {
       method: 'POST',
@@ -544,6 +582,310 @@ $('[data-add-form]').addEventListener('submit', async (event) => {
     if (entry.day === state.day) { state.foods.push(entry); renderFoods(); }
     foodModal.close();
     toast(`${p.name} ajouté`);
+  } catch (err) { toast(err.message); }
+});
+
+
+/* --- Favoris --- */
+
+// Champs utiles d'un aliment (journal, favoris, recettes)
+function productFields(p) {
+  const keys = ['source', 'custom_id', 'barcode', 'name', 'brand', 'image_url', 'serving_g', 'package',
+    'kcal_100g', 'proteins_100g', 'carbs_100g', 'fat_100g'];
+  return Object.fromEntries(keys.map((k) => [k, p[k] ?? null]));
+}
+
+// Même clé que le serveur : code-barres, sinon aliment perso, sinon nom + marque
+function itemKey(p) {
+  if (p.barcode) return `b:${p.barcode}`;
+  if (p.custom_id) return `c:${p.custom_id}`;
+  return `n:${p.name.toLowerCase()}|${(p.brand || '').toLowerCase()}`;
+}
+
+const findFavorite = (p) => state.favorites.find((f) => f.key === itemKey(p));
+
+async function loadFavorites() {
+  try { state.favorites = await api('/favorites'); } catch { state.favorites = []; }
+}
+
+function renderFavButton() {
+  const fav = state.product && findFavorite(state.product);
+  const btn = $('[data-fav-toggle]');
+  btn.classList.toggle('active', Boolean(fav));
+  btn.innerHTML = `<ion-icon name="${fav ? 'star' : 'star-outline'}"></ion-icon>`;
+  btn.setAttribute('aria-label', fav ? 'Retirer des favoris' : 'Ajouter aux favoris');
+}
+
+$('[data-fav-toggle]').addEventListener('click', async () => {
+  const p = state.product;
+  const fav = findFavorite(p);
+  try {
+    if (fav) {
+      await api(`/favorites/${fav.favorite_id}`, { method: 'DELETE' });
+      state.favorites = state.favorites.filter((f) => f !== fav);
+      toast('Retiré des favoris');
+    } else {
+      state.favorites.push(await api('/favorites', { method: 'POST', body: productFields(p) }));
+      state.favorites.sort((a, b) => a.name.localeCompare(b.name));
+      toast('Ajouté aux favoris ★');
+    }
+    renderFavButton();
+  } catch (err) { toast(err.message); }
+});
+
+function productRow(p, attrs, extra = '') {
+  return `
+    <li class="result-row">
+      <button class="result" ${attrs}>
+        ${p.image_url ? `<img class="entry-img" src="${esc(p.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
+        <span class="entry-info">
+          <span class="entry-name">${esc(p.name)}</span>
+          <span class="entry-meta">${[p.brand, p.package].filter(Boolean).map(esc).join(' · ')}</span>
+        </span>
+        <span class="entry-kcal">${round(p.kcal_100g)} kcal<small>/100 g</small></span>
+      </button>
+      ${extra}
+    </li>`;
+}
+
+function renderFavoritePicks() {
+  $('[data-favorites]').innerHTML = state.favorites.length
+    ? state.favorites.map((f, i) => productRow(f, `data-fav-pick="${i}"`)).join('')
+    : '<li class="empty">Aucun favori. Ouvre un aliment et touche l\'étoile ★ pour l\'ajouter ici.</li>';
+}
+
+$('[data-favorites]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-fav-pick]');
+  if (btn) showProduct(state.favorites[Number(btn.dataset.favPick)]);
+});
+
+
+/* --- Recettes : choix dans la fenêtre d'ajout --- */
+
+const recipeImage = (r) => (r.image_version
+  ? `<img src="/api/recipes/${r.id}/image?v=${r.image_version}" alt="" loading="lazy">`
+  : '<ion-icon name="restaurant-outline"></ion-icon>');
+
+const sumKcal = (items) => items.reduce((s, i) => s + nutrition(i).kcal, 0);
+
+async function loadRecipes() {
+  try { state.recipes = await api('/recipes'); } catch { state.recipes = []; }
+  renderRecipePage();
+}
+
+function renderRecipePicks() {
+  $('[data-recipe-picks]').innerHTML = state.recipes.length
+    ? state.recipes.map((r, i) => `
+      <li class="result-row">
+        <button class="result" data-recipe-pick="${i}">
+          <span class="entry-img recipe-thumb">${recipeImage(r)}</span>
+          <span class="entry-info">
+            <span class="entry-name">${esc(r.name)}</span>
+            <span class="entry-meta">${r.items.length} aliment(s) · modifier avant d'ajouter</span>
+          </span>
+          <span class="entry-kcal">${round(sumKcal(r.items))} kcal</span>
+        </button>
+        <button class="chip quick-add" data-recipe-quick="${i}"><ion-icon name="add"></ion-icon> Ajouter</button>
+      </li>`).join('')
+    : '<li class="empty">Aucune recette. Crée-en une dans l\'onglet Recettes du site.</li>';
+}
+
+async function addItemsToMeal(items, label) {
+  try {
+    const rows = await api('/foods/batch', {
+      method: 'POST',
+      body: { day: state.day, meal: state.meal, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) },
+    });
+    if (rows[0]?.day === state.day) { state.foods.push(...rows); renderFoods(); }
+    foodModal.close();
+    toast(`${label} ajouté (${rows.length} aliment${rows.length > 1 ? 's' : ''})`);
+  } catch (err) { toast(err.message); }
+}
+
+let recipeDraft = null;   // copie de la recette à ajouter, quantités modifiables
+
+$('[data-recipe-picks]').addEventListener('click', (event) => {
+  const quick = event.target.closest('[data-recipe-quick]');
+  const open = event.target.closest('[data-recipe-pick]');
+  if (quick) {
+    const r = state.recipes[Number(quick.dataset.recipeQuick)];
+    addItemsToMeal(r.items, r.name);
+  } else if (open) {
+    const r = state.recipes[Number(open.dataset.recipePick)];
+    recipeDraft = { ...r, items: r.items.map((i) => ({ ...i })) };
+    $('[data-recipe-pick-img]').innerHTML = recipeImage(r);
+    $('[data-recipe-pick-name]').textContent = r.name;
+    renderRecipeDraft();
+    showStep('recipe');
+  }
+});
+
+// Lignes d'aliments avec quantité modifiable (fenêtre d'ajout ET éditeur de recette)
+function qtyRows(items, prefix) {
+  return items.map((i, idx) => `
+    <li class="entry">
+      ${i.image_url ? `<img class="entry-img" src="${esc(i.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
+      <div class="entry-info">
+        <p class="entry-name">${esc(i.name)}</p>
+        <p class="entry-meta">${round(nutrition(i).kcal)} kcal</p>
+      </div>
+      <label class="qty-input"><input type="number" min="0.1" step="any" value="${i.quantity_g}" data-${prefix}-qty="${idx}" aria-label="Quantité en grammes"><span>g</span></label>
+      <button type="button" class="icon-btn icon-btn-sm" data-${prefix}-remove="${idx}" aria-label="Retirer"><ion-icon name="close"></ion-icon></button>
+    </li>`).join('');
+}
+
+function renderRecipeDraft() {
+  const items = recipeDraft.items;
+  $('[data-recipe-pick-items]').innerHTML = items.length ? qtyRows(items, 'draft') : '<li class="empty">Plus aucun aliment.</li>';
+  $('[data-recipe-pick-total]').textContent = `Total : ${round(sumKcal(items))} kcal`;
+  $('[data-recipe-pick-add]').disabled = items.length === 0;
+}
+
+$('[data-recipe-pick-items]').addEventListener('input', (event) => {
+  const idx = event.target.dataset.draftQty;
+  if (idx === undefined) return;
+  recipeDraft.items[idx].quantity_g = Number(event.target.value) || 0;
+  event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(recipeDraft.items[idx]).kcal)} kcal`;
+  $('[data-recipe-pick-total]').textContent = `Total : ${round(sumKcal(recipeDraft.items))} kcal`;
+});
+
+$('[data-recipe-pick-items]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-draft-remove]');
+  if (!btn) return;
+  recipeDraft.items.splice(Number(btn.dataset.draftRemove), 1);
+  renderRecipeDraft();
+});
+
+$('[data-recipe-pick-add]').addEventListener('click', () => {
+  const items = recipeDraft.items.filter((i) => i.quantity_g > 0);
+  if (items.length) addItemsToMeal(items, recipeDraft.name);
+});
+
+
+/* --- Page Recettes : liste + éditeur --- */
+
+const recipeModal = $('[data-recipe-modal]');
+const recipeForm = $('[data-recipe-form]');
+const editor = { id: null, items: [], image_version: null, photoBlob: null, removePhoto: false };
+
+function renderRecipePage() {
+  $('[data-recipe-list]').innerHTML = state.recipes.length
+    ? state.recipes.map((r, i) => `
+      <li>
+        <button class="recipe-card" data-recipe-edit="${i}">
+          <figure class="recipe-card-img">${recipeImage(r)}</figure>
+          <span class="recipe-card-body">
+            <span class="h4 recipe-card-title">${esc(r.name)}</span>
+            <span class="entry-meta">${r.items.length} aliment(s) · ${round(sumKcal(r.items))} kcal</span>
+          </span>
+        </button>
+      </li>`).join('')
+    : '<li class="empty">Pas encore de recette.</li>';
+}
+
+function setEditorPhoto(src) {
+  $('[data-recipe-photo]').innerHTML = src ? `<img src="${src}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
+  $('[data-recipe-photo-remove]').hidden = !src;
+}
+
+function openRecipeEditor(recipe = null) {
+  editor.id = recipe?.id ?? null;
+  editor.items = recipe ? recipe.items.map((i) => ({ ...i })) : [];
+  editor.image_version = recipe?.image_version ?? null;
+  editor.photoBlob = null;
+  editor.removePhoto = false;
+  recipeForm.reset();
+  recipeForm.name.value = recipe?.name ?? '';
+  $('[data-recipe-title]').textContent = recipe ? 'Modifier la recette' : 'Nouvelle recette';
+  $('[data-recipe-delete]').hidden = !recipe;
+  $('[data-recipe-error]').textContent = '';
+  setEditorPhoto(editor.image_version ? `/api/recipes/${editor.id}/image?v=${editor.image_version}` : null);
+  renderEditorItems();
+  recipeModal.showModal();
+}
+
+function renderEditorItems() {
+  $('[data-recipe-items]').innerHTML = editor.items.length
+    ? qtyRows(editor.items, 'edit')
+    : '<li class="empty">Ajoute les aliments de la recette avec leur quantité.</li>';
+  $('[data-recipe-total]').textContent = editor.items.length ? `Total : ${round(sumKcal(editor.items))} kcal` : '';
+}
+
+$('[data-recipe-new]').addEventListener('click', () => openRecipeEditor());
+
+$('[data-recipe-list]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-recipe-edit]');
+  if (btn) openRecipeEditor(state.recipes[Number(btn.dataset.recipeEdit)]);
+});
+
+$('[data-recipe-add-food]').addEventListener('click', () => openFoodModal(state.meal || 'lunch', 'recipe'));
+
+$('[data-recipe-items]').addEventListener('input', (event) => {
+  const idx = event.target.dataset.editQty;
+  if (idx === undefined) return;
+  editor.items[idx].quantity_g = Number(event.target.value) || 0;
+  event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(editor.items[idx]).kcal)} kcal`;
+  $('[data-recipe-total]').textContent = `Total : ${round(sumKcal(editor.items))} kcal`;
+});
+
+$('[data-recipe-items]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-edit-remove]');
+  if (!btn) return;
+  editor.items.splice(Number(btn.dataset.editRemove), 1);
+  renderEditorItems();
+});
+
+$('[data-recipe-photo-input]').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    editor.photoBlob = await resizeImage(file, 512);
+    editor.removePhoto = false;
+    setEditorPhoto(URL.createObjectURL(editor.photoBlob));
+  } catch (err) { toast(err.message); }
+});
+
+$('[data-recipe-photo-remove]').addEventListener('click', () => {
+  editor.photoBlob = null;
+  editor.removePhoto = Boolean(editor.image_version);
+  setEditorPhoto(null);
+});
+
+recipeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const error = $('[data-recipe-error]');
+  const items = editor.items.filter((i) => i.quantity_g > 0);
+  if (!items.length) { error.textContent = 'Ajoute au moins un aliment.'; return; }
+  try {
+    const body = { name: recipeForm.name.value, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) };
+    const saved = editor.id
+      ? await api(`/recipes/${editor.id}`, { method: 'PUT', body })
+      : await api('/recipes', { method: 'POST', body });
+
+    if (editor.photoBlob) {
+      const response = await fetch(`/api/recipes/${saved.id}/image`, {
+        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: editor.photoBlob,
+      });
+      if (!response.ok) toast('Recette enregistrée, mais la photo a échoué');
+    } else if (editor.removePhoto) {
+      await api(`/recipes/${saved.id}/image`, { method: 'DELETE' });
+    }
+    recipeModal.close();
+    toast(`Recette « ${saved.name} » enregistrée`);
+    loadRecipes();
+  } catch (err) {
+    error.textContent = err.message;
+  }
+});
+
+$('[data-recipe-delete]').addEventListener('click', async () => {
+  if (!confirm('Supprimer cette recette ? (les repas déjà notés ne changent pas)')) return;
+  try {
+    await api(`/recipes/${editor.id}`, { method: 'DELETE' });
+    recipeModal.close();
+    toast('Recette supprimée');
+    loadRecipes();
   } catch (err) { toast(err.message); }
 });
 

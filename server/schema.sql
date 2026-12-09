@@ -65,3 +65,34 @@ CREATE TABLE IF NOT EXISTS custom_foods (
   fat_100g       NUMERIC(8, 2) NOT NULL DEFAULT 0,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Aliments favoris (fiche complète en JSON, une par aliment et par compte)
+CREATE TABLE IF NOT EXISTS favorite_foods (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key         TEXT NOT NULL,
+  product     JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, key)
+);
+
+-- Recettes : un nom, une photo, une liste d'aliments avec leur quantité
+CREATE TABLE IF NOT EXISTS recipes (
+  id                SERIAL PRIMARY KEY,
+  user_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name              TEXT NOT NULL,
+  image             BYTEA,
+  image_updated_at  TIMESTAMPTZ,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS recipe_items (
+  id          SERIAL PRIMARY KEY,
+  recipe_id   INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL DEFAULT 0,
+  product     JSONB NOT NULL,
+  quantity_g  NUMERIC(8, 2) NOT NULL CHECK (quantity_g > 0)
+);
+
+CREATE INDEX IF NOT EXISTS recipe_items_recipe ON recipe_items (recipe_id);

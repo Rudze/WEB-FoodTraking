@@ -30,6 +30,9 @@ The front-end follows my web template (`WEB-Template`): left panel, content box 
 * ✅ Quantity in grams with live calories / proteins / carbs / fat
 * ✅ Daily calorie goal + macro totals
 * ✅ **Water tab**: one tap on **+** adds your bottle size (default 1 L), undo button, history, daily goal
+* ✅ **Custom foods** for products missing from Open Food Facts, optionally sent to Open Food Facts with your OFF account (`OFF_USER` / `OFF_PASSWORD`)
+* ✅ **Favorites**: star a food to find it in the Favorites tab
+* ✅ **Recipes** page: name, photo, foods with quantities; add a whole recipe to a meal in one click, or adjust quantities first
 * ✅ Settings: name, calorie goal, water goal, "+" volume
 * ✅ Responsive (mobile navbar at the bottom)
 
