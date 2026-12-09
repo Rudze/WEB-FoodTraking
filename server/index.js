@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import express from 'express';
 import { pool, query, migrate } from './db.js';
 
@@ -676,7 +677,27 @@ app.get('/healthz', (_req, res) => res.send('ok'));
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Route inconnue')));
 
-app.use(express.static(path.join(import.meta.dirname, '..', 'public')));
+// Page d'accueil : on ajoute ?v=<empreinte> aux CSS / JS. Cloudflare garde ces fichiers
+// en cache plusieurs heures chez le navigateur : sans ça, une nouvelle page tournerait avec un vieux script.
+const PUBLIC_DIR = path.join(import.meta.dirname, '..', 'public');
+const VERSIONED = ['assets/css/style.css', 'assets/js/script.js', 'assets/js/app.js'];
+let indexHtml = await readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+for (const file of VERSIONED) {
+  const hash = crypto.createHash('sha1').update(await readFile(path.join(PUBLIC_DIR, file))).digest('hex').slice(0, 10);
+  indexHtml = indexHtml.replaceAll(`./${file}"`, `./${file}?v=${hash}"`);
+}
+
+app.get(['/', '/index.html'], (_req, res) => {
+  res.set('Cache-Control', 'no-cache').type('html').send(indexHtml);
+});
+
+app.use(express.static(PUBLIC_DIR, {
+  index: false,
+  // Fichiers versionnés (?v=...) : cache long sans risque
+  setHeaders: (res, file) => {
+    if (/\.(css|js)$/.test(file)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  },
+}));
 
 app.use((err, _req, res, _next) => {
   const status = err.status || 500;
