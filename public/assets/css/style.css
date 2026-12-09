@@ -820,6 +820,18 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 .entry-kcal { flex-shrink: 0; font-size: var(--fs-7); color: var(--text-strong); text-align: right; }
 .entry-kcal small { display: block; color: var(--text-muted); font-size: var(--fs-8); }
 
+/* Pastille « Ajouté sur le site » (aliments créés à la main) */
+.entry-meta .tag {
+  display: inline;
+  padding: 1px 6px;
+  color: var(--bg-page);
+  background: var(--color-carbs);
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.link-danger { color: var(--color-danger); }
+
 .empty { color: var(--text-muted); font-size: var(--fs-7); padding: 10px 0; }
 
 /* --- Eau --- */

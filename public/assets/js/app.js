@@ -366,6 +366,7 @@ const foodStatus = $('[data-food-status]');
 let searchTimer;
 let searchId = 0;
 let found = [];
+let missingBarcode = null;   // dernier code-barres introuvable : pré-rempli à la création
 
 function showStep(step) {
   $$('[data-step]', foodModal).forEach((el) => { el.hidden = el.dataset.step !== step; });
@@ -392,6 +393,7 @@ async function search(q) {
   // Que des chiffres : c'est un code-barres tapé à la main
   if (/^\d{8,14}$/.test(q)) return lookupBarcode(q);
 
+  missingBarcode = null;
   foodStatus.textContent = 'Recherche…';
   try {
     const list = await api(`/off/search?q=${encodeURIComponent(q)}`);
@@ -404,7 +406,7 @@ async function search(q) {
           ${p.image_url ? `<img class="entry-img" src="${esc(p.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
           <span class="entry-info">
             <span class="entry-name">${esc(p.name)}</span>
-            <span class="entry-meta">${[p.brand, p.package].filter(Boolean).map(esc).join(' · ')}</span>
+            <span class="entry-meta">${p.source === 'custom' ? '<span class="tag">Ajouté sur le site</span> ' : ''}${[p.brand, p.package].filter(Boolean).map(esc).join(' · ')}</span>
           </span>
           <span class="entry-kcal">${round(p.kcal_100g)} kcal<small>/100 g</small></span>
         </button>
@@ -436,7 +438,8 @@ async function lookupBarcode(code) {
   try {
     showProduct(await api(`/off/product/${code}`));
   } catch (err) {
-    foodStatus.textContent = `${err.message} (${code}).`;
+    missingBarcode = code;
+    foodStatus.textContent = `${err.message} (${code}). Tu peux le créer avec le bouton ci-dessous.`;
   }
 }
 
@@ -447,7 +450,9 @@ function showProduct(product) {
     ? `<img src="${esc(product.image_url)}" alt="">`
     : '<ion-icon name="fast-food-outline"></ion-icon>';
   $('[data-product-name]').textContent = product.name;
-  $('[data-product-brand]').textContent = [product.brand, product.package].filter(Boolean).join(' · ');
+  $('[data-product-brand]').textContent = [product.source === 'custom' && 'Ajouté sur le site', product.brand, product.package]
+    .filter(Boolean).join(' · ');
+  $('[data-custom-delete]').hidden = !(product.source === 'custom' && product.created_by === state.user.id);
   $('[data-product-per100]').textContent =
     `Pour 100 g : ${round(product.kcal_100g)} kcal · P ${grams(product.proteins_100g)} · G ${grams(product.carbs_100g)} · L ${grams(product.fat_100g)}`;
 
@@ -480,7 +485,49 @@ $('[data-qty-presets]').addEventListener('click', (event) => {
   updatePreview();
 });
 
-$('[data-back]').addEventListener('click', () => showStep('search'));
+$$('[data-back]').forEach((btn) => btn.addEventListener('click', () => showStep('search')));
+
+
+/* --- Créer un aliment absent d'Open Food Facts (gardé dans notre base) --- */
+
+const createForm = $('[data-create-form]');
+
+$('[data-create-open]').addEventListener('click', () => {
+  createForm.reset();
+  $('[data-create-error]').textContent = '';
+  const q = searchInput.value.trim();
+  if (q && !/^\d+$/.test(q)) createForm.name.value = q;
+  createForm.barcode.value = missingBarcode || (/^\d{8,14}$/.test(q) ? q : '');
+  stopScanner();
+  showStep('create');
+  createForm.name.focus();
+});
+
+createForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(
+    [...new FormData(createForm)].map(([key, value]) => [key, String(value).replace(',', '.').trim()]),
+  );
+  try {
+    const product = await api('/custom-foods', { method: 'POST', body });
+    toast(`${product.name} créé`);
+    missingBarcode = null;
+    showProduct(product);
+  } catch (err) {
+    $('[data-create-error]').textContent = err.message;
+  }
+});
+
+$('[data-custom-delete]').addEventListener('click', async () => {
+  const p = state.product;
+  if (!confirm(`Supprimer « ${p.name} » de la base du site ? (les repas déjà notés ne changent pas)`)) return;
+  try {
+    await api(`/custom-foods/${p.custom_id}`, { method: 'DELETE' });
+    toast(`${p.name} supprimé`);
+    showStep('search');
+    search(searchInput.value);
+  } catch (err) { toast(err.message); }
+});
 
 $('[data-add-form]').addEventListener('submit', async (event) => {
   event.preventDefault();

@@ -323,6 +323,7 @@ function cleanProduct(p) {
   const n = p.nutriments || {};
   const brands = Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(',');
   return {
+    source: 'off',
     barcode: p.code,
     name: p.product_name_fr || p.product_name || 'Produit sans nom',
     brand: brands.map((b) => b.replace(/^[a-z]{2}:/, '').trim()).filter(Boolean).slice(0, 2).join(', ') || null,
@@ -346,21 +347,85 @@ async function offFetch(url) {
   return response.json();
 }
 
+/* --- Aliments ajoutés par les utilisateurs (absents d'Open Food Facts) --- */
+
+const customProduct = (c) => ({
+  source: 'custom',
+  custom_id: c.id,
+  created_by: c.created_by,
+  barcode: c.barcode,
+  name: c.name,
+  brand: c.brand,
+  image_url: null,
+  serving_g: c.serving_g,
+  package: null,
+  kcal_100g: c.kcal_100g,
+  proteins_100g: c.proteins_100g,
+  carbs_100g: c.carbs_100g,
+  fat_100g: c.fat_100g,
+});
+
+async function searchCustom(q) {
+  const { rows } = await query(
+    `SELECT * FROM custom_foods
+     WHERE name ILIKE '%' || $1 || '%' OR brand ILIKE '%' || $1 || '%' OR barcode = $1
+     ORDER BY name LIMIT 10`,
+    [q.replace(/[%_\\]/g, '\\$&')],
+  );
+  return rows.map(customProduct);
+}
+
 app.get('/api/off/search', auth, route(async (req, res) => {
   const q = text(req.query.q, 100);
   if (!q) return res.json([]);
   const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}`
     + `&page_size=25&langs=fr&fields=${OFF_FIELDS}`;
-  const data = await offFetch(url);
-  res.json((data?.hits || []).map(cleanProduct));
+  // Nos aliments d'abord ; si Open Food Facts est en panne, on garde au moins les nôtres
+  const [custom, off] = await Promise.allSettled([searchCustom(q), offFetch(url)]);
+  if (custom.status === 'rejected') throw custom.reason;
+  const offList = off.status === 'fulfilled' ? (off.value?.hits || []).map(cleanProduct) : [];
+  if (off.status === 'rejected' && custom.value.length === 0) throw off.reason;
+  res.json([...custom.value, ...offList]);
 }));
 
 app.get('/api/off/product/:code', auth, route(async (req, res) => {
   const code = String(req.params.code).replace(/\D/g, '');
   if (!code) throw new HttpError(400, 'Code-barres invalide');
+  const { rows } = await query('SELECT * FROM custom_foods WHERE barcode = $1', [code]);
+  if (rows[0]) return res.json(customProduct(rows[0]));
   const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`);
   if (!data || data.status === 0 || !data.product) throw new HttpError(404, 'Produit introuvable');
   res.json(cleanProduct({ ...data.product, code }));
+}));
+
+app.post('/api/custom-foods', auth, route(async (req, res) => {
+  const b = req.body;
+  const name = text(b.name, 200);
+  if (!name) throw new HttpError(400, 'Nom requis');
+  const barcode = text(String(b.barcode ?? '').replace(/\D/g, ''), 14);
+  const { rows } = await query(
+    `INSERT INTO custom_foods (created_by, barcode, name, brand, serving_g, kcal_100g, proteins_100g, carbs_100g, fat_100g)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (barcode) DO NOTHING RETURNING *`,
+    [
+      req.user.id, barcode, name, text(b.brand, 200),
+      b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000 }) : null,
+      num(b.kcal_100g, { max: 1000 }),
+      num(b.proteins_100g, { fallback: 0, max: 100 }),
+      num(b.carbs_100g, { fallback: 0, max: 100 }),
+      num(b.fat_100g, { fallback: 0, max: 100 }),
+    ],
+  );
+  if (!rows[0]) throw new HttpError(409, 'Un aliment existe déjà avec ce code-barres');
+  res.status(201).json(customProduct(rows[0]));
+}));
+
+app.delete('/api/custom-foods/:id', auth, route(async (req, res) => {
+  const { rowCount } = await query(
+    'DELETE FROM custom_foods WHERE id = $1 AND created_by = $2', [Number(req.params.id), req.user.id],
+  );
+  if (!rowCount) throw new HttpError(404, 'Aliment introuvable (seul son créateur peut le supprimer)');
+  res.status(204).end();
 }));
 
 

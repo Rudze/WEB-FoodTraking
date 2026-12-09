@@ -50,3 +50,18 @@ CREATE TABLE IF NOT EXISTS water_entries (
 );
 
 CREATE INDEX IF NOT EXISTS water_entries_user_day ON water_entries (user_id, day);
+
+-- Aliments ajoutés à la main (absents d'Open Food Facts), partagés entre tous les comptes
+CREATE TABLE IF NOT EXISTS custom_foods (
+  id             SERIAL PRIMARY KEY,
+  created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  barcode        TEXT UNIQUE,
+  name           TEXT NOT NULL,
+  brand          TEXT,
+  serving_g      NUMERIC(8, 2),
+  kcal_100g      NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  proteins_100g  NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  carbs_100g     NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  fat_100g       NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);

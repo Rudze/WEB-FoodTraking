@@ -360,6 +360,54 @@
 
       <p class="food-status" data-food-status></p>
       <ul class="result-list" data-results></ul>
+
+      <button type="button" class="add-btn" data-create-open>
+        <ion-icon name="create-outline"></ion-icon><span>Aliment introuvable ? Le créer</span>
+      </button>
+    </div>
+
+    <!-- Étape « créer » : aliment absent d'Open Food Facts, gardé dans notre base -->
+    <div class="food-step" data-step="create" hidden>
+      <p class="food-status">Il sera enregistré sur le site et proposé à tous les comptes dans la recherche (et au scan s'il a un code-barres). Valeurs <strong>pour 100 g</strong>, à recopier de l'étiquette.</p>
+
+      <form class="form" data-create-form>
+        <div class="input-wrapper">
+          <label class="field"><span>Nom *</span>
+            <input type="text" name="name" class="form-input" required maxlength="200">
+          </label>
+          <label class="field"><span>Marque</span>
+            <input type="text" name="brand" class="form-input" maxlength="200">
+          </label>
+          <label class="field"><span>Code-barres</span>
+            <input type="text" name="barcode" class="form-input" inputmode="numeric" pattern="\d{8,14}" maxlength="14">
+          </label>
+          <label class="field"><span>Portion (g)</span>
+            <input type="number" name="serving_g" class="form-input" min="0.1" step="any">
+          </label>
+          <label class="field"><span>Calories (kcal) *</span>
+            <input type="number" name="kcal_100g" class="form-input" min="0" max="1000" step="any" required>
+          </label>
+          <label class="field"><span>Protéines (g)</span>
+            <input type="number" name="proteins_100g" class="form-input" min="0" max="100" step="any">
+          </label>
+          <label class="field"><span>Glucides (g)</span>
+            <input type="number" name="carbs_100g" class="form-input" min="0" max="100" step="any">
+          </label>
+          <label class="field"><span>Lipides (g)</span>
+            <input type="number" name="fat_100g" class="form-input" min="0" max="100" step="any">
+          </label>
+        </div>
+
+        <p class="form-error" data-create-error role="alert"></p>
+
+        <div class="form-actions">
+          <button type="button" class="link-btn" data-back>← Retour</button>
+          <button class="form-btn" type="submit">
+            <ion-icon name="save-outline"></ion-icon>
+            <span>Créer l'aliment</span>
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Étape 2 : quantité -->
@@ -388,6 +436,7 @@
 
         <div class="form-actions">
           <button type="button" class="link-btn" data-back>← Retour</button>
+          <button type="button" class="link-btn link-danger" data-custom-delete hidden>Supprimer de la base</button>
           <button class="form-btn" type="submit">
             <ion-icon name="add"></ion-icon>
             <span>Ajouter</span>
