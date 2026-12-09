@@ -1,3 +1,9 @@
+## [1.0.3](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.2...v1.0.3) (2026-12-09)
+
+### Bug Fixes
+
+* add favorites, recipes and Open Food Facts contribution ([d8cc87d](https://github.com/Rudze/WEB-FoodTraking/commit/d8cc87dad51ac002d82858572e049ca1791939db))
+
 ## [1.0.2](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.1...v1.0.2) (2026-12-09)
 
 ### Bug Fixes
