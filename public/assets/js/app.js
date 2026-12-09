@@ -523,9 +523,35 @@ $$('[data-back]').forEach((btn) => btn.addEventListener('click', () => showStep(
 
 const createForm = $('[data-create-form]');
 
+// Photos choisies dans le formulaire (Blob recadré), envoyées après la création
+const photos = { front: null, ingredients: null, nutrition: null };
+
+function setPhoto(slot, blob) {
+  const key = slot.dataset.photoSlot;
+  photos[key] = blob;
+  const preview = $('[data-photo-preview]', slot);
+  preview.innerHTML = blob ? `<img src="${URL.createObjectURL(blob)}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
+  preview.classList.toggle('has-photo', Boolean(blob));
+  $('[data-photo-remove]', slot).hidden = !blob;
+}
+
+$$('[data-photo-slot]').forEach((slot) => {
+  const ratio = Number(slot.dataset.ratio) || NaN;   // vide = cadre libre
+  $$('[data-photo-input]', slot).forEach((input) => input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    const blob = await cropImage(file, { aspectRatio: ratio, maxSize: 1600 });
+    if (blob) setPhoto(slot, blob);
+  }));
+  $('[data-photo-remove]', slot).addEventListener('click', () => setPhoto(slot, null));
+});
+
 $('[data-create-open]').addEventListener('click', () => {
   createForm.reset();
+  $$('[data-photo-slot]').forEach((slot) => setPhoto(slot, null));
   $('[data-create-error]').textContent = '';
+  $('[data-create-scan-status]').textContent = '';
   const q = searchInput.value.trim();
   if (q && !/^\d+$/.test(q)) createForm.name.value = q;
   createForm.barcode.value = missingBarcode || (/^\d{8,14}$/.test(q) ? q : '');
@@ -535,18 +561,91 @@ $('[data-create-open]').addEventListener('click', () => {
   createForm.name.focus();
 });
 
+const NUTRI_FIELDS = ['kcal_100g', 'fat_100g', 'saturated_fat_100g', 'carbs_100g', 'sugars_100g',
+  'fiber_100g', 'proteins_100g', 'salt_100g'];
+
+function readCreateForm() {
+  const data = Object.fromEntries(new FormData(createForm));
+  const toNum = (v) => (String(v ?? '').trim() === '' ? null : Number(String(v).replace(',', '.')));
+  const body = {
+    name: data.name.trim(),
+    brand: data.brand,
+    barcode: data.barcode,
+    quantity: data.quantity,
+    categories: data.categories,
+    ingredients: data.ingredients,
+    serving_g: toNum(data.serving_g),
+    send_off: Boolean(data.send_off) && state.user.off_contrib,
+  };
+  // Valeurs « pour 1 portion » : converties pour 100 g
+  const factor = data.per === 'serving' ? 100 / body.serving_g : 1;
+  if (data.per === 'serving' && !(body.serving_g > 0)) {
+    throw new Error('Indique la portion en grammes pour convertir les valeurs pour 100 g.');
+  }
+  NUTRI_FIELDS.forEach((key) => {
+    const value = toNum(data[key]);
+    body[key] = value === null ? null : Math.round(value * factor * 100) / 100;
+  });
+  return body;
+}
+
+async function uploadBlob(url, blob) {
+  const response = await fetch(url, {
+    method: url.includes('off-photo') ? 'POST' : 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'image/jpeg' },
+    body: blob,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Erreur ${response.status}`);
+  return data;
+}
+
 createForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const body = Object.fromEntries(
-    [...new FormData(createForm)].map(([key, value]) => [key, String(value).replace(',', '.').trim()]),
-  );
+  const error = $('[data-create-error]');
+  const submit = $('[data-create-submit]');
+  error.textContent = '';
+  let body;
+  try { body = readCreateForm(); } catch (err) { error.textContent = err.message; return; }
+  if (body.send_off && !String(body.barcode || '').trim()) {
+    error.textContent = 'Le code-barres est obligatoire pour envoyer à Open Food Facts (ou décoche la case).';
+    return;
+  }
+
+  submit.disabled = true;
+  const notes = [];
   try {
-    const product = await api('/custom-foods', { method: 'POST', body });
-    toast(product.off ? `${product.name} créé · ${product.off.message}` : `${product.name} créé`);
+    let product = await api('/custom-foods', { method: 'POST', body });
+    if (product.off) notes.push(product.off);
+
+    // Photos : celle du produit reste sur le site, les 2 autres vont seulement à Open Food Facts
+    if (photos.front) {
+      try {
+        product = await uploadBlob(`/api/custom-foods/${product.custom_id}/image${body.send_off ? '?off=1' : ''}`, photos.front);
+        if (product.off) notes.push(product.off);
+      } catch (err) { notes.push({ ok: false, message: `Photo : ${err.message}` }); }
+    }
+    if (body.send_off) {
+      for (const field of ['ingredients', 'nutrition']) {
+        if (!photos[field]) continue;
+        try {
+          const { off } = await uploadBlob(`/api/custom-foods/${product.custom_id}/off-photo?field=${field}`, photos[field]);
+          notes.push(off);
+        } catch (err) { notes.push({ ok: false, message: err.message }); }
+      }
+    }
+
+    const failed = notes.filter((n) => !n.ok);
+    toast(failed.length
+      ? `${product.name} créé · ${failed.map((n) => n.message).join(' · ')}`
+      : `${product.name} créé${notes.length ? ' et envoyé à Open Food Facts ✓' : ''}`);
     missingBarcode = null;
     showProduct(product);
   } catch (err) {
-    $('[data-create-error]').textContent = err.message;
+    error.textContent = err.message;
+  } finally {
+    submit.disabled = false;
   }
 });
 
@@ -840,7 +939,9 @@ $('[data-recipe-photo-input]').addEventListener('change', async (event) => {
   event.target.value = '';
   if (!file) return;
   try {
-    editor.photoBlob = await resizeImage(file, 512);
+    const blob = await cropImage(file, { aspectRatio: 4 / 3, maxSize: 800 });
+    if (!blob) return;
+    editor.photoBlob = blob;
     editor.removePhoto = false;
     setEditorPhoto(URL.createObjectURL(editor.photoBlob));
   } catch (err) { toast(err.message); }
@@ -899,7 +1000,7 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error('Impossible de charger le scanner'));
+    s.onerror = () => reject(new Error('Impossible de charger le module (connexion ?)'));
     document.head.append(s);
   });
 }
@@ -1038,6 +1139,75 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
 });
 
 
+/* --- Recadrage de photo (Cropper.js chargé à la demande) --- */
+
+const cropModal = $('[data-crop-modal]');
+let cropperReady = null;
+
+function loadCropper() {
+  if (!cropperReady) {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'https://unpkg.com/cropperjs@1.6.2/dist/cropper.min.css';
+    document.head.append(css);
+    cropperReady = loadScript('https://unpkg.com/cropperjs@1.6.2/dist/cropper.min.js')
+      .catch((err) => { cropperReady = null; throw err; });
+  }
+  return cropperReady;
+}
+
+// Ouvre la fenêtre de recadrage ; renvoie un JPEG (Blob) ou null si annulé
+async function cropImage(file, { aspectRatio = NaN, maxSize = 1200 } = {}) {
+  try {
+    await loadCropper();
+  } catch {
+    toast('Outil de recadrage indisponible : photo gardée telle quelle');
+    return resizeImage(file, Math.min(maxSize, 1024), Number.isNaN(aspectRatio) ? null : aspectRatio);
+  }
+  const img = $('[data-crop-img]');
+  const url = URL.createObjectURL(file);
+  img.src = url;
+  await img.decode().catch(() => {});
+  cropModal.showModal();
+
+  const cropper = new window.Cropper(img, {
+    aspectRatio,
+    viewMode: 1,
+    dragMode: 'move',
+    autoCropArea: 0.9,
+    background: false,
+    responsive: true,
+    toggleDragModeOnDblclick: false,
+  });
+
+  return new Promise((resolve) => {
+    const ctrl = new AbortController();
+    let done = false;
+    const finish = (blob) => {
+      if (done) return;
+      done = true;
+      ctrl.abort();
+      cropper.destroy();
+      URL.revokeObjectURL(url);
+      if (cropModal.open) cropModal.close();
+      resolve(blob);
+    };
+    const opts = { signal: ctrl.signal };
+    $('[data-crop-ok]').addEventListener('click', () => {
+      const canvas = cropper.getCroppedCanvas({
+        maxWidth: maxSize, maxHeight: maxSize, fillColor: '#fff', imageSmoothingQuality: 'high',
+      });
+      if (!canvas) { finish(null); return; }
+      canvas.toBlob((blob) => finish(blob), 'image/jpeg', 0.88);
+    }, opts);
+    $$('[data-crop-cancel]').forEach((btn) => btn.addEventListener('click', () => finish(null), opts));
+    $('[data-crop-rotate]').addEventListener('click', () => cropper.rotate(90), opts);
+    $('[data-crop-reset]').addEventListener('click', () => cropper.reset(), opts);
+    cropModal.addEventListener('close', () => finish(null), opts);   // Échap ou clic sur le fond
+  });
+}
+
+
 /* --- Photo de profil : remplace le logo du panneau de gauche --- */
 
 const LOGO = './assets/images/logo.svg';
@@ -1052,18 +1222,22 @@ function renderAvatar() {
   $('[data-avatar-remove]').hidden = !version;
 }
 
-// Recadre au centre en carré 256 px et renvoie un JPEG
-function resizeImage(file, size = 256) {
+// Secours sans Cropper : recadre au centre (ratio donné, ou garde la forme) et réduit
+function resizeImage(file, size = 256, ratio = 1) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
-      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      let sw = w;
+      let sh = h;
+      if (ratio) { if (w / h > ratio) sw = h * ratio; else sh = w / ratio; }
+      const scale = Math.min(1, size / Math.max(sw, sh));
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
-      canvas.getContext('2d').drawImage(
-        img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size,
-      );
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+      canvas.getContext('2d').drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Image illisible'))), 'image/jpeg', 0.85);
     };
@@ -1077,9 +1251,10 @@ $('[data-avatar-input]').addEventListener('change', async (event) => {
   event.target.value = '';
   if (!file) return;
   const status = $('[data-avatar-status]');
-  status.textContent = 'Envoi…';
   try {
-    const blob = await resizeImage(file);
+    const blob = await cropImage(file, { aspectRatio: 1, maxSize: 256 });
+    if (!blob) return;
+    status.textContent = 'Envoi…';
     const response = await fetch('/api/me/avatar', {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: blob,
     });

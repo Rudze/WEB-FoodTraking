@@ -96,3 +96,14 @@ CREATE TABLE IF NOT EXISTS recipe_items (
 );
 
 CREATE INDEX IF NOT EXISTS recipe_items_recipe ON recipe_items (recipe_id);
+
+-- Fiche complète des aliments créés (comme Open Food Facts) + photo du produit
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS quantity TEXT;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS categories TEXT;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS ingredients TEXT;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS saturated_fat_100g NUMERIC(8, 2);
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS sugars_100g NUMERIC(8, 2);
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS fiber_100g NUMERIC(8, 2);
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS salt_100g NUMERIC(8, 2);
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image BYTEA;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image_updated_at TIMESTAMPTZ;

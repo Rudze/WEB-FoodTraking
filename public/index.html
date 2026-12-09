@@ -422,17 +422,31 @@
       </button>
     </div>
 
-    <!-- Étape « créer » : aliment absent d'Open Food Facts, gardé dans notre base -->
+    <!-- Étape « créer » : fiche complète, comme sur Open Food Facts -->
     <div class="food-step" data-step="create" hidden>
-      <p class="food-status">Il sera enregistré sur le site et proposé à tous les comptes dans la recherche (et au scan s'il a un code-barres). Valeurs <strong>pour 100 g</strong>, à recopier de l'étiquette.</p>
+      <p class="food-status">Recopie l'étiquette. L'aliment est enregistré sur le site pour tous les comptes (recherche et scan) et, si la case est cochée, envoyé à Open Food Facts.</p>
 
       <form class="form" data-create-form>
+
+        <h3 class="h3 section-title">Produit</h3>
+          <div class="photo-slot" data-photo-slot="front" data-ratio="1">
+            <figure class="photo-preview" data-photo-preview><ion-icon name="image-outline"></ion-icon></figure>
+            <div class="photo-actions">
+              <p class="photo-label">Photo du produit<small>Le devant du paquet, recadré en carré</small></p>
+              <div class="photo-buttons">
+                <label class="chip photo-btn"><ion-icon name="camera-outline"></ion-icon><span>Prendre</span><input type="file" accept="image/*" capture="environment" hidden data-photo-input></label>
+                <label class="chip photo-btn"><ion-icon name="images-outline"></ion-icon><span>Importer</span><input type="file" accept="image/*" hidden data-photo-input></label>
+                <button type="button" class="chip" data-photo-remove hidden>Retirer</button>
+              </div>
+            </div>
+          </div>
+
         <div class="input-wrapper">
           <label class="field"><span>Nom *</span>
-            <input type="text" name="name" class="form-input" required maxlength="200">
+            <input type="text" name="name" class="form-input" required maxlength="200" placeholder="Ex. Oat Cookie White Chocolate Raspberry">
           </label>
           <label class="field"><span>Marque</span>
-            <input type="text" name="brand" class="form-input" maxlength="200">
+            <input type="text" name="brand" class="form-input" maxlength="200" placeholder="Ex. Myprotein">
           </label>
           <div class="field"><span>Code-barres</span>
             <div class="input-scan">
@@ -446,33 +460,90 @@
             </div>
             <p class="scan-status" data-create-scan-status></p>
           </div>
+          <label class="field"><span>Quantité du paquet</span>
+            <input type="text" name="quantity" class="form-input" maxlength="60" placeholder="Ex. 75 g, 6 x 50 g, 1 L">
+          </label>
           <label class="field"><span>Portion (g)</span>
-            <input type="number" name="serving_g" class="form-input" min="0.1" step="any">
+            <input type="number" name="serving_g" class="form-input" min="0.1" step="any" placeholder="Ex. 75 (1 cookie)">
           </label>
-          <label class="field"><span>Calories (kcal) *</span>
-            <input type="number" name="kcal_100g" class="form-input" min="0" max="1000" step="any" required>
-          </label>
-          <label class="field"><span>Protéines (g)</span>
-            <input type="number" name="proteins_100g" class="form-input" min="0" max="100" step="any">
-          </label>
-          <label class="field"><span>Glucides (g)</span>
-            <input type="number" name="carbs_100g" class="form-input" min="0" max="100" step="any">
-          </label>
-          <label class="field"><span>Lipides (g)</span>
-            <input type="number" name="fat_100g" class="form-input" min="0" max="100" step="any">
+          <label class="field"><span>Catégorie</span>
+            <input type="text" name="categories" class="form-input" maxlength="300" placeholder="Ex. Biscuits, Cookies protéinés">
           </label>
         </div>
 
-        <label class="check" data-off-contrib hidden>
-          <input type="checkbox" name="send_off" checked>
-          <span>Envoyer aussi à <strong>Open Food Facts</strong> (code-barres obligatoire)</span>
-        </label>
+        <h3 class="h3 section-title">Valeurs nutritionnelles</h3>
+        <div class="per-switch" role="radiogroup" aria-label="Valeurs indiquées">
+          <label><input type="radio" name="per" value="100g" checked><span>Pour 100 g</span></label>
+          <label><input type="radio" name="per" value="serving"><span>Pour 1 portion</span></label>
+        </div>
+        <p class="scan-status" data-per-hint>Si l'étiquette ne donne que « par portion », choisis « Pour 1 portion » : le site convertit pour 100 g avec la portion indiquée plus haut.</p>
+        <div class="input-wrapper nutri-grid">
+          <label class="field"><span>Énergie (kcal) *</span>
+            <input type="number" name="kcal_100g" class="form-input" min="0" step="any" required>
+          </label>
+          <label class="field"><span>Matières grasses (g)</span>
+            <input type="number" name="fat_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field sub"><span>dont acides gras saturés (g)</span>
+            <input type="number" name="saturated_fat_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field"><span>Glucides (g)</span>
+            <input type="number" name="carbs_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field sub"><span>dont sucres (g)</span>
+            <input type="number" name="sugars_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field"><span>Fibres (g)</span>
+            <input type="number" name="fiber_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field"><span>Protéines (g)</span>
+            <input type="number" name="proteins_100g" class="form-input" min="0" step="any">
+          </label>
+          <label class="field"><span>Sel (g)</span>
+            <input type="number" name="salt_100g" class="form-input" min="0" step="any">
+          </label>
+        </div>
+
+        <h3 class="h3 section-title">Ingrédients</h3>
+        <textarea name="ingredients" class="form-input ingredients-input" maxlength="3000" placeholder="Recopie la liste des ingrédients de l'étiquette (facultatif)"></textarea>
+
+        <div data-off-contrib hidden>
+          <h3 class="h3 section-title">Open Food Facts</h3>
+          <div class="photo-slot" data-photo-slot="ingredients" data-ratio="">
+            <figure class="photo-preview" data-photo-preview><ion-icon name="image-outline"></ion-icon></figure>
+            <div class="photo-actions">
+              <p class="photo-label">Photo des ingrédients<small>Envoyée seulement à Open Food Facts</small></p>
+              <div class="photo-buttons">
+                <label class="chip photo-btn"><ion-icon name="camera-outline"></ion-icon><span>Prendre</span><input type="file" accept="image/*" capture="environment" hidden data-photo-input></label>
+                <label class="chip photo-btn"><ion-icon name="images-outline"></ion-icon><span>Importer</span><input type="file" accept="image/*" hidden data-photo-input></label>
+                <button type="button" class="chip" data-photo-remove hidden>Retirer</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="photo-slot" data-photo-slot="nutrition" data-ratio="">
+            <figure class="photo-preview" data-photo-preview><ion-icon name="image-outline"></ion-icon></figure>
+            <div class="photo-actions">
+              <p class="photo-label">Photo du tableau nutritionnel<small>Envoyée seulement à Open Food Facts</small></p>
+              <div class="photo-buttons">
+                <label class="chip photo-btn"><ion-icon name="camera-outline"></ion-icon><span>Prendre</span><input type="file" accept="image/*" capture="environment" hidden data-photo-input></label>
+                <label class="chip photo-btn"><ion-icon name="images-outline"></ion-icon><span>Importer</span><input type="file" accept="image/*" hidden data-photo-input></label>
+                <button type="button" class="chip" data-photo-remove hidden>Retirer</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="check">
+            <input type="checkbox" name="send_off" checked>
+            <span>Envoyer aussi à <strong>Open Food Facts</strong> (code-barres obligatoire)</span>
+          </label>
+        </div>
 
         <p class="form-error" data-create-error role="alert"></p>
 
         <div class="form-actions">
           <button type="button" class="link-btn" data-back>← Retour</button>
-          <button class="form-btn" type="submit">
+          <button class="form-btn" type="submit" data-create-submit>
             <ion-icon name="save-outline"></ion-icon>
             <span>Créer l'aliment</span>
           </button>
@@ -564,6 +635,30 @@
 
     </form>
 
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : RECADRER UNE PHOTO (Cropper.js, chargé à la demande)
+  -->
+  <dialog class="modal crop-modal" data-crop-modal>
+    <header class="modal-head">
+      <h3 class="h3">Recadrer la photo</h3>
+      <button class="icon-btn" data-crop-cancel aria-label="Annuler"><ion-icon name="close"></ion-icon></button>
+    </header>
+    <p class="scan-status">Déplace et zoome la photo (pincer ou molette), ajuste le cadre, puis valide.</p>
+    <div class="crop-area"><img data-crop-img alt="Photo à recadrer"></div>
+    <div class="crop-tools">
+      <button type="button" class="chip" data-crop-rotate><ion-icon name="refresh-outline"></ion-icon> Pivoter</button>
+      <button type="button" class="chip" data-crop-reset>Réinitialiser</button>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="link-btn" data-crop-cancel>Annuler</button>
+      <button type="button" class="form-btn" data-crop-ok>
+        <ion-icon name="checkmark"></ion-icon>
+        <span>Valider</span>
+      </button>
+    </div>
   </dialog>
 
 

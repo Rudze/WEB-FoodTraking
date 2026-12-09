@@ -16,6 +16,7 @@ const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 // Compte Open Food Facts pour y envoyer les aliments créés (facultatif)
 const OFF_USER = process.env.OFF_USER || '';
 const OFF_PASSWORD = process.env.OFF_PASSWORD || '';
+const OFF_ENABLED = Boolean(OFF_USER && OFF_PASSWORD);
 
 const scrypt = promisify(crypto.scrypt);
 const app = express();
@@ -90,7 +91,7 @@ const publicUser = (u) => ({
   kcal_goal: u.kcal_goal, water_goal_ml: u.water_goal_ml, water_step_ml: u.water_step_ml,
   // Version de la photo (null = pas de photo) : sert à vider le cache du navigateur
   avatar_version: u.avatar_updated_at ? new Date(u.avatar_updated_at).getTime() : null,
-  off_contrib: Boolean(OFF_USER && OFF_PASSWORD),
+  off_contrib: OFF_ENABLED,
 });
 
 // Limite simple anti-force brute sur la connexion / l'inscription (par IP)
@@ -235,7 +236,7 @@ function cleanItem(b) {
     barcode: text(String(b.barcode ?? ''), 40),
     name,
     brand: text(b.brand, 200),
-    image_url: image && image.startsWith('https://') ? image : null,
+    image_url: image && (image.startsWith('https://') || /^\/api\/custom-foods\/\d+\/image(\?v=\d+)?$/.test(image)) ? image : null,
     serving_g: b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000, fallback: null }) : null,
     kcal_100g: num(b.kcal_100g, { fallback: 0, max: 1000 }),
     proteins_100g: num(b.proteins_100g, { fallback: 0, max: 100 }),
@@ -396,6 +397,11 @@ async function offFetch(url) {
 
 /* --- Aliments ajoutés par les utilisateurs (absents d'Open Food Facts) --- */
 
+// Colonnes des aliments créés, sans la photo (lourde)
+const CUSTOM_COLS = `id, created_by, barcode, name, brand, serving_g, quantity, categories, ingredients,
+  kcal_100g, proteins_100g, carbs_100g, fat_100g, saturated_fat_100g, sugars_100g, fiber_100g, salt_100g,
+  image_updated_at`;
+
 const customProduct = (c) => ({
   source: 'custom',
   custom_id: c.id,
@@ -403,9 +409,9 @@ const customProduct = (c) => ({
   barcode: c.barcode,
   name: c.name,
   brand: c.brand,
-  image_url: null,
+  image_url: c.image_updated_at ? `/api/custom-foods/${c.id}/image?v=${new Date(c.image_updated_at).getTime()}` : null,
   serving_g: c.serving_g,
-  package: null,
+  package: c.quantity,
   kcal_100g: c.kcal_100g,
   proteins_100g: c.proteins_100g,
   carbs_100g: c.carbs_100g,
@@ -414,7 +420,7 @@ const customProduct = (c) => ({
 
 async function searchCustom(q) {
   const { rows } = await query(
-    `SELECT * FROM custom_foods
+    `SELECT ${CUSTOM_COLS} FROM custom_foods
      WHERE name ILIKE '%' || $1 || '%' OR brand ILIKE '%' || $1 || '%' OR barcode = $1
      ORDER BY name LIMIT 10`,
     [q.replace(/[%_\\]/g, '\\$&')],
@@ -438,12 +444,14 @@ app.get('/api/off/search', auth, route(async (req, res) => {
 app.get('/api/off/product/:code', auth, route(async (req, res) => {
   const code = String(req.params.code).replace(/\D/g, '');
   if (!code) throw new HttpError(400, 'Code-barres invalide');
-  const { rows } = await query('SELECT * FROM custom_foods WHERE barcode = $1', [code]);
+  const { rows } = await query(`SELECT ${CUSTOM_COLS} FROM custom_foods WHERE barcode = $1`, [code]);
   if (rows[0]) return res.json(customProduct(rows[0]));
   const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`);
   if (!data || data.status === 0 || !data.product) throw new HttpError(404, 'Produit introuvable');
   res.json(cleanProduct({ ...data.product, code }));
 }));
+
+const optNum = (v, max) => (v === undefined || v === null || v === '' ? null : num(v, { max }));
 
 app.post('/api/custom-foods', auth, route(async (req, res) => {
   const b = req.body;
@@ -451,27 +459,52 @@ app.post('/api/custom-foods', auth, route(async (req, res) => {
   if (!name) throw new HttpError(400, 'Nom requis');
   const barcode = text(String(b.barcode ?? '').replace(/\D/g, ''), 14);
   const { rows } = await query(
-    `INSERT INTO custom_foods (created_by, barcode, name, brand, serving_g, kcal_100g, proteins_100g, carbs_100g, fat_100g)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     ON CONFLICT (barcode) DO NOTHING RETURNING *`,
+    `INSERT INTO custom_foods (created_by, barcode, name, brand, serving_g, quantity, categories, ingredients,
+       kcal_100g, proteins_100g, carbs_100g, fat_100g, saturated_fat_100g, sugars_100g, fiber_100g, salt_100g)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+     ON CONFLICT (barcode) DO NOTHING RETURNING ${CUSTOM_COLS}`,
     [
       req.user.id, barcode, name, text(b.brand, 200),
       b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000 }) : null,
+      text(b.quantity, 60), text(b.categories, 300), text(b.ingredients, 3000),
       num(b.kcal_100g, { max: 1000 }),
       num(b.proteins_100g, { fallback: 0, max: 100 }),
       num(b.carbs_100g, { fallback: 0, max: 100 }),
       num(b.fat_100g, { fallback: 0, max: 100 }),
+      optNum(b.saturated_fat_100g, 100), optNum(b.sugars_100g, 100),
+      optNum(b.fiber_100g, 100), optNum(b.salt_100g, 100),
     ],
   );
   if (!rows[0]) throw new HttpError(409, 'Un aliment existe déjà avec ce code-barres');
 
   // Envoi facultatif à Open Food Facts (il faut un code-barres et le compte OFF configuré)
   let off = null;
-  if (b.send_off && OFF_USER && OFF_PASSWORD) {
+  if (b.send_off && OFF_ENABLED) {
     off = barcode ? await contributeToOff(rows[0]) : { ok: false, message: 'Code-barres requis pour Open Food Facts' };
   }
   res.status(201).json({ ...customProduct(rows[0]), off });
 }));
+
+
+async function offPost(url, body, label) {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'User-Agent': OFF_UA },
+      body,
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await response.json().catch(() => ({}));
+    const ok = response.ok && (data.status === 1 || data.status === 'status ok');
+    if (ok) return { ok: true, message: `${label} envoyé à Open Food Facts` };
+    const detail = data.status_verbose || data.error || response.status;
+    console.error(`Open Food Facts a refusé : ${label}`, response.status, detail);
+    return { ok: false, message: `Open Food Facts a refusé : ${label} (${detail})` };
+  } catch (err) {
+    console.error('Open Food Facts injoignable :', err.message);
+    return { ok: false, message: 'Open Food Facts injoignable' };
+  }
+}
 
 async function contributeToOff(food) {
   const form = new URLSearchParams({
@@ -481,35 +514,87 @@ async function contributeToOff(food) {
     lc: 'fr',
     lang: 'fr',
     product_name: food.name,
+    product_name_fr: food.name,
     brands: food.brand || '',
     nutrition_data_per: '100g',
-    'nutriment_energy-kcal': String(food.kcal_100g),
-    'nutriment_energy-kcal_unit': 'kcal',
-    nutriment_proteins: String(food.proteins_100g),
-    nutriment_proteins_unit: 'g',
-    nutriment_carbohydrates: String(food.carbs_100g),
-    nutriment_carbohydrates_unit: 'g',
-    nutriment_fat: String(food.fat_100g),
-    nutriment_fat_unit: 'g',
     comment: 'Ajouté depuis FoodTracking',
   });
+  if (food.quantity) form.set('quantity', food.quantity);
   if (food.serving_g) form.set('serving_size', `${food.serving_g} g`);
-  try {
-    const response = await fetch('https://world.openfoodfacts.org/cgi/product_jqm2.pl', {
-      method: 'POST',
-      headers: { 'User-Agent': OFF_UA, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form,
-      signal: AbortSignal.timeout(15000),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (response.ok && data.status === 1) return { ok: true, message: 'Envoyé à Open Food Facts' };
-    console.error('Open Food Facts a refusé l\'ajout :', response.status, data.status_verbose);
-    return { ok: false, message: `Open Food Facts a refusé l'ajout (${data.status_verbose || response.status})` };
-  } catch (err) {
-    console.error('Open Food Facts injoignable :', err.message);
-    return { ok: false, message: 'Open Food Facts injoignable' };
+  if (food.categories) form.set('categories', food.categories);
+  if (food.ingredients) form.set('ingredients_text_fr', food.ingredients);
+  const nutriments = {
+    'energy-kcal': [food.kcal_100g, 'kcal'],
+    fat: [food.fat_100g, 'g'],
+    'saturated-fat': [food.saturated_fat_100g, 'g'],
+    carbohydrates: [food.carbs_100g, 'g'],
+    sugars: [food.sugars_100g, 'g'],
+    fiber: [food.fiber_100g, 'g'],
+    proteins: [food.proteins_100g, 'g'],
+    salt: [food.salt_100g, 'g'],
+  };
+  for (const [key, [value, unit]] of Object.entries(nutriments)) {
+    if (value === null || value === undefined) continue;
+    form.set(`nutriment_${key}`, String(value));
+    form.set(`nutriment_${key}_unit`, unit);
   }
+  return offPost('https://world.openfoodfacts.org/cgi/product_jqm2.pl', form, 'La fiche');
 }
+
+// Photo envoyée à Open Food Facts : front (produit), ingredients, nutrition (tableau)
+const OFF_PHOTO_FIELDS = { front: 'La photo du produit', ingredients: 'La photo des ingrédients', nutrition: 'La photo du tableau' };
+
+function contributeImageToOff(barcode, field, buffer) {
+  const imagefield = `${field}_fr`;
+  const form = new FormData();
+  form.set('code', barcode);
+  form.set('user_id', OFF_USER);
+  form.set('password', OFF_PASSWORD);
+  form.set('imagefield', imagefield);
+  form.set(`imgupload_${imagefield}`, new Blob([buffer], { type: 'image/jpeg' }), `${field}.jpg`);
+  return offPost('https://world.openfoodfacts.org/cgi/product_image_upload.pl', form, OFF_PHOTO_FIELDS[field]);
+}
+
+const rawImage = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '2mb' });
+
+async function ownCustomFood(id, userId) {
+  const { rows } = await query('SELECT id, barcode, created_by FROM custom_foods WHERE id = $1', [id]);
+  if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
+  if (rows[0].created_by !== userId) throw new HttpError(403, 'Seul le créateur peut modifier la photo');
+  return rows[0];
+}
+
+// Photo du produit (gardée sur le site) ; ?off=1 l'envoie aussi à Open Food Facts
+app.put('/api/custom-foods/:id/image', auth, rawImage, route(async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
+  const food = await ownCustomFood(Number(req.params.id), req.user.id);
+  const { rows } = await query(
+    `UPDATE custom_foods SET image = $2, image_updated_at = now() WHERE id = $1 RETURNING ${CUSTOM_COLS}`,
+    [food.id, req.body],
+  );
+  const off = req.query.off === '1' && OFF_ENABLED && food.barcode
+    ? await contributeImageToOff(food.barcode, 'front', req.body) : null;
+  res.json({ ...customProduct(rows[0]), off });
+}));
+
+// Photos uniquement pour Open Food Facts (ingrédients, tableau nutritionnel)
+app.post('/api/custom-foods/:id/off-photo', auth, rawImage, route(async (req, res) => {
+  const field = String(req.query.field);
+  if (!['ingredients', 'nutrition'].includes(field)) throw new HttpError(400, 'Type de photo invalide');
+  if (!OFF_ENABLED) throw new HttpError(400, 'Compte Open Food Facts non configuré');
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
+  const food = await ownCustomFood(Number(req.params.id), req.user.id);
+  if (!food.barcode) throw new HttpError(400, 'Code-barres requis pour Open Food Facts');
+  res.json({ off: await contributeImageToOff(food.barcode, field, req.body) });
+}));
+
+app.get('/api/custom-foods/:id/image', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT image FROM custom_foods WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]?.image) throw new HttpError(404, 'Pas de photo');
+  const buf = rows[0].image;
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
+}));
 
 app.delete('/api/custom-foods/:id', auth, route(async (req, res) => {
   const { rowCount } = await query(
