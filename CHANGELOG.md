@@ -1,3 +1,9 @@
+## [1.0.5](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.4...v1.0.5) (2026-12-09)
+
+### Bug Fixes
+
+* version CSS/JS URLs so browsers never run a stale script ([f9d2f9d](https://github.com/Rudze/WEB-FoodTraking/commit/f9d2f9d10dfcc556eefb4816ba22f9b34ab670f4))
+
 ## [1.0.4](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.3...v1.0.4) (2026-12-09)
 
 ### Bug Fixes
