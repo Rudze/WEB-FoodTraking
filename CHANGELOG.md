@@ -1,3 +1,9 @@
+## [1.0.6](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.5...v1.0.6) (2026-12-09)
+
+### Bug Fixes
+
+* scan the barcode when creating a food ([de3bdab](https://github.com/Rudze/WEB-FoodTraking/commit/de3bdabbc22fc7e026e2a14d76fb8b171bb6f7ef))
+
 ## [1.0.5](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.4...v1.0.5) (2026-12-09)
 
 ### Bug Fixes
