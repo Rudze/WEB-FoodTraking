@@ -434,9 +434,18 @@
           <label class="field"><span>Marque</span>
             <input type="text" name="brand" class="form-input" maxlength="200">
           </label>
-          <label class="field"><span>Code-barres</span>
-            <input type="text" name="barcode" class="form-input" inputmode="numeric" pattern="\d{8,14}" maxlength="14">
-          </label>
+          <div class="field"><span>Code-barres</span>
+            <div class="input-scan">
+              <input type="text" name="barcode" class="form-input" inputmode="numeric" pattern="\d{8,14}" maxlength="14" aria-label="Code-barres">
+              <button type="button" class="icon-btn" data-create-scan-btn aria-label="Scanner le code-barres"><ion-icon name="barcode-outline"></ion-icon></button>
+            </div>
+            <!-- Caméra pour lire le code-barres du produit à créer -->
+            <div class="scanner" data-scanner hidden>
+              <div id="create-scanner-view"></div>
+              <button type="button" class="chip" data-scan-stop>Arrêter le scan</button>
+            </div>
+            <p class="scan-status" data-create-scan-status></p>
+          </div>
           <label class="field"><span>Portion (g)</span>
             <input type="number" name="serving_g" class="form-input" min="0.1" step="any">
           </label>

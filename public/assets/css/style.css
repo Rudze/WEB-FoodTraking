@@ -832,6 +832,13 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Champ + bouton scanner côte à côte */
+.input-scan { display: flex; align-items: center; gap: 10px; }
+.input-scan .form-input { flex: 1; min-width: 0; }
+.scan-status { color: var(--text-muted); font-size: var(--fs-8); }
+.scan-status:empty { display: none; }
+.input-scan .icon-btn { width: 48px; height: 48px; font-size: 20px; border-radius: var(--radius-card); }
+
 /* --- Onglets de la fenêtre d'ajout (Rechercher / Favoris / Recettes) ---
    Même esprit que la navbar : texte simple, onglet actif en couleur d'accent,
    souligné par le petit trait dégradé des titres. */

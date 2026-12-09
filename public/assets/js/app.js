@@ -904,14 +904,17 @@ function loadScript(src) {
   });
 }
 
-async function startScanner() {
-  const box = $('[data-scanner]');
+// Ouvre la caméra dans la zone .scanner qui contient l'élément viewId, puis appelle onCode(code)
+async function startScanner(viewId, statusEl, onCode) {
+  await stopScanner();
+  const box = document.getElementById(viewId).closest('[data-scanner]');
   box.hidden = false;
-  foodStatus.textContent = 'Vise le code-barres avec la caméra…';
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  statusEl.textContent = 'Vise le code-barres avec la caméra…';
   try {
     if (!window.Html5Qrcode) await loadScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js');
     const F = window.Html5QrcodeSupportedFormats;
-    scanner = new window.Html5Qrcode('scanner-view', {
+    scanner = new window.Html5Qrcode(viewId, {
       formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E],
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       verbose: false,
@@ -919,24 +922,46 @@ async function startScanner() {
     await scanner.start(
       { facingMode: 'environment' },
       { fps: 10, qrbox: (w, h) => ({ width: Math.min(300, w * 0.9), height: Math.min(160, h * 0.6) }) },
-      (code) => { stopScanner(); lookupBarcode(code); },
+      (code) => { stopScanner(); onCode(code); },
     );
   } catch (err) {
     stopScanner();
-    foodStatus.textContent = `Caméra indisponible : ${err.message || err}. Tape le code-barres à la main.`;
+    statusEl.textContent = `Caméra indisponible : ${err.message || err}. Tape le code-barres à la main.`;
   }
 }
 
 async function stopScanner() {
-  $('[data-scanner]').hidden = true;
+  $$('[data-scanner]').forEach((box) => { box.hidden = true; });
   if (!scanner) return;
   const s = scanner;
   scanner = null;
   try { if (s.isScanning) await s.stop(); s.clear(); } catch { /* déjà arrêté */ }
 }
 
-$('[data-scan-btn]').addEventListener('click', () => (scanner ? stopScanner() : startScanner()));
-$('[data-scan-stop]').addEventListener('click', stopScanner);
+$('[data-scan-btn]').addEventListener('click', () => (
+  scanner ? stopScanner() : startScanner('scanner-view', foodStatus, lookupBarcode)
+));
+
+// Formulaire « créer un aliment » : le scan remplit le champ code-barres
+$('[data-create-scan-btn]').addEventListener('click', () => {
+  if (scanner) { stopScanner(); return; }
+  const status = $('[data-create-scan-status]');
+  startScanner('create-scanner-view', status, async (code) => {
+    createForm.barcode.value = code;
+    status.textContent = '';
+    // Déjà connu (Open Food Facts ou site) ? On le propose directement au lieu d'un doublon
+    try {
+      const product = await api(`/off/product/${code}`);
+      toast('Ce produit existe déjà : le voici');
+      showProduct(product);
+    } catch {
+      $('[data-create-error]').textContent = '';
+      toast(`Code-barres ${code} ajouté`);
+    }
+  });
+});
+
+$$('[data-scan-stop]').forEach((btn) => btn.addEventListener('click', stopScanner));
 
 
 /* -------------------------------------------------
