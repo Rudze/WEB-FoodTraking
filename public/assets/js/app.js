@@ -144,6 +144,7 @@ function logoutLocal() {
   document.body.classList.add('is-guest');
   document.body.classList.remove('is-loading');
   $('[data-user-name]').textContent = 'FoodTracking';
+  renderAvatar();
   showPage('connexion');
 }
 
@@ -258,6 +259,7 @@ function renderUser() {
   const u = state.user;
   $('[data-user-name]').textContent = u.name;
   $('[data-user-name]').title = u.name;
+  renderAvatar();
   $$('[data-water-step]').forEach((el) => { el.textContent = liters(u.water_step_ml); });
 
   const form = $('[data-settings-form]');
@@ -619,6 +621,70 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
     status.textContent = err.message;
   }
   setTimeout(() => { status.textContent = ''; }, 3000);
+});
+
+
+/* --- Photo de profil : remplace le logo du panneau de gauche --- */
+
+const LOGO = './assets/images/logo.svg';
+
+function renderAvatar() {
+  const version = state.user?.avatar_version;
+  const src = version ? `/api/me/avatar?v=${version}` : LOGO;
+  $$('[data-avatar], [data-avatar-preview]').forEach((img) => {
+    img.src = src;
+    img.closest('figure').classList.toggle('has-photo', Boolean(version));
+  });
+  $('[data-avatar-remove]').hidden = !version;
+}
+
+// Recadre au centre en carré 256 px et renvoie un JPEG
+function resizeImage(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      canvas.getContext('2d').drawImage(
+        img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size,
+      );
+      URL.revokeObjectURL(url);
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Image illisible'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image illisible')); };
+    img.src = url;
+  });
+}
+
+$('[data-avatar-input]').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const status = $('[data-avatar-status]');
+  status.textContent = 'Envoi…';
+  try {
+    const blob = await resizeImage(file);
+    const response = await fetch('/api/me/avatar', {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: blob,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Erreur ${response.status}`);
+    state.user = data;
+    renderAvatar();
+    status.textContent = 'Photo enregistrée ✓';
+  } catch (err) {
+    status.textContent = err.message;
+  }
+  setTimeout(() => { status.textContent = ''; }, 3000);
+});
+
+$('[data-avatar-remove]').addEventListener('click', async () => {
+  try {
+    state.user = await api('/me/avatar', { method: 'DELETE' });
+    renderAvatar();
+  } catch (err) { toast(err.message); }
 });
 
 

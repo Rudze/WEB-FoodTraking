@@ -78,9 +78,14 @@ async function openSession(res, userId) {
   setSessionCookie(res, token, SESSION_DAYS * 86400);
 }
 
+// Colonnes de users sans la photo (lourde) : la photo a sa propre route
+const USER_COLS = 'u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml, u.avatar_updated_at';
+
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
   kcal_goal: u.kcal_goal, water_goal_ml: u.water_goal_ml, water_step_ml: u.water_step_ml,
+  // Version de la photo (null = pas de photo) : sert à vider le cache du navigateur
+  avatar_version: u.avatar_updated_at ? new Date(u.avatar_updated_at).getTime() : null,
 });
 
 // Limite simple anti-force brute sur la connexion / l'inscription (par IP)
@@ -100,7 +105,7 @@ const auth = route(async (req, _res, next) => {
   const token = readCookie(req, COOKIE);
   if (!token) throw new HttpError(401, 'Non connecté');
   const { rows } = await query(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT ${USER_COLS} FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = $1 AND s.expires_at > now()`,
     [token],
   );
@@ -125,7 +130,7 @@ app.post('/api/auth/register', rateLimit, route(async (req, res) => {
 
   const { rows } = await query(
     `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO NOTHING RETURNING *`,
+     ON CONFLICT (email) DO NOTHING RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
     [email, name, await hashPassword(password)],
   );
   if (!rows[0]) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail');
@@ -136,7 +141,7 @@ app.post('/api/auth/register', rateLimit, route(async (req, res) => {
 app.post('/api/auth/login', rateLimit, route(async (req, res) => {
   const email = text(req.body.email, 200)?.toLowerCase();
   const password = typeof req.body.password === 'string' ? req.body.password : '';
-  const { rows } = await query('SELECT * FROM users WHERE email = $1', [email]);
+  const { rows } = await query(`SELECT ${USER_COLS} FROM users u WHERE u.email = $1`, [email]);
   if (!rows[0] || !(await checkPassword(password, rows[0].password_hash))) {
     throw new HttpError(401, 'E-mail ou mot de passe incorrect');
   }
@@ -157,7 +162,7 @@ app.put('/api/me', auth, route(async (req, res) => {
   const u = req.user;
   const { rows } = await query(
     `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5
-     WHERE id = $1 RETURNING *`,
+     WHERE id = $1 RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
     [
       u.id,
       text(req.body.name, 60) || u.name,
@@ -167,6 +172,37 @@ app.put('/api/me', auth, route(async (req, res) => {
     ],
   );
   res.json(publicUser(rows[0]));
+}));
+
+
+// Photo de profil : JPEG déjà redimensionné par le navigateur (256 px)
+app.put('/api/me/avatar', auth, express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '500kb' }),
+  route(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
+    const { rows } = await query(
+      `UPDATE users SET avatar = $2, avatar_updated_at = now() WHERE id = $1
+       RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+      [req.user.id, req.body],
+    );
+    res.json(publicUser(rows[0]));
+  }));
+
+app.delete('/api/me/avatar', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `UPDATE users SET avatar = NULL, avatar_updated_at = NULL WHERE id = $1
+     RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+    [req.user.id],
+  );
+  res.json(publicUser(rows[0]));
+}));
+
+app.get('/api/me/avatar', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT avatar FROM users WHERE id = $1', [req.user.id]);
+  if (!rows[0]?.avatar) throw new HttpError(404, 'Pas de photo');
+  const buf = rows[0].avatar;
+  // Type deviné d'après les premiers octets
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
 }));
 
 

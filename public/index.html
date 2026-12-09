@@ -48,7 +48,7 @@
       <div class="sidebar-info">
 
         <figure class="avatar-box">
-          <img src="./assets/images/logo.svg" alt="Logo FoodTracking" width="80">
+          <img src="./assets/images/logo.svg" alt="Logo FoodTracking" width="80" data-avatar>
         </figure>
 
         <div class="info-content">
@@ -250,6 +250,22 @@
         <header>
           <h2 class="h2 article-title">Réglages</h2>
         </header>
+
+        <h3 class="h3 section-title">Photo de profil</h3>
+        <div class="avatar-settings">
+          <figure class="avatar-preview">
+            <img src="./assets/images/logo.svg" alt="Photo de profil" data-avatar-preview>
+          </figure>
+          <div class="avatar-actions">
+            <label class="chip avatar-upload">
+              <ion-icon name="camera-outline"></ion-icon>
+              <span>Choisir une photo</span>
+              <input type="file" accept="image/*" data-avatar-input hidden>
+            </label>
+            <button type="button" class="chip" data-avatar-remove hidden>Supprimer la photo</button>
+            <p class="form-status" data-avatar-status role="status"></p>
+          </div>
+        </div>
 
         <form class="form" data-settings-form>
 

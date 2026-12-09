@@ -108,6 +108,8 @@ input, textarea {
   border: none;
 }
 
+[hidden] { display: none !important; }
+
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 ::selection { background: var(--accent); color: var(--bg-page); }
@@ -573,6 +575,51 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 .logout-btn:hover { color: var(--color-danger); border-color: var(--color-danger); }
 
 .sidebar-footer a { display: inline; text-decoration: underline; }
+
+/* Photo de profil à la place du logo : elle remplit la box */
+.avatar-box.has-photo { padding: 0; }
+
+.has-photo img {
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+/* Réglages : aperçu + boutons */
+.avatar-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.avatar-preview {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  padding: 10px;
+  background: var(--gradient-box);
+  border-radius: var(--radius-box);
+  overflow: hidden;
+}
+
+.avatar-preview.has-photo { padding: 0; }
+.avatar-preview img { width: 100%; height: 100%; }
+
+.avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.avatar-actions .form-status { flex-basis: 100%; }
 .sidebar-footer span { display: inline; }
 
 /* --- Petits boutons réutilisés --- */
