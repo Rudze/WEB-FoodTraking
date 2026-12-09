@@ -832,32 +832,63 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
-/* --- Onglets de la fenêtre d'ajout (Rechercher / Favoris / Recettes) --- */
+/* --- Onglets de la fenêtre d'ajout (Rechercher / Favoris / Recettes) ---
+   Même esprit que la navbar : texte simple, onglet actif en couleur d'accent,
+   souligné par le petit trait dégradé des titres. */
 .tabs {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 6px;
-  padding: 4px;
-  margin-bottom: 15px;
-  background: var(--bg-tag);
-  border-radius: var(--radius-card);
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
 }
 
+.tabs:has(.tab[hidden]) { grid-template-columns: repeat(2, 1fr); }
+
 .tab {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 6px;
   color: var(--text-muted);
   font-size: var(--fs-7);
-  border-radius: 10px;
+  transition: color var(--transition-1);
+}
+
+.tab ion-icon { flex-shrink: 0; font-size: 16px; }
+.tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab:hover { color: var(--text-strong); }
+.tab.active { color: var(--accent); font-weight: 500; }
+
+.tab::after {
+  content: "";
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  bottom: -1px;
+  height: 3px;
+  background: var(--gradient-title);
+  border-radius: 3px 3px 0 0;
+  opacity: 0;
+  transform: scaleX(0.4);
   transition: var(--transition-1);
 }
 
-.tab:hover { color: var(--text-strong); }
-.tab.active { color: var(--bg-page); background: var(--accent); font-weight: 500; }
+.tab.active::after { opacity: 1; transform: scaleX(1); }
+
+/* Petit écran : texte seul, pour que les 3 onglets tiennent */
+@media (max-width: 449px) {
+  .tab ion-icon { display: none; }
+}
+
+/* La fenêtre garde la même hauteur d'un onglet à l'autre (pas sur mobile) */
+@media (min-width: 580px) {
+  .food-step[data-step="search"],
+  .food-step[data-step="favorites"],
+  .food-step[data-step="recipes"] { min-height: 260px; }
+}
 
 /* Ligne de liste avec un bouton à droite (recette : « Ajouter ») */
 .result-row { display: flex; align-items: center; gap: 8px; }
