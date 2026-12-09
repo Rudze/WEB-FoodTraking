@@ -1,3 +1,9 @@
+## [1.0.4](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.3...v1.0.4) (2026-12-09)
+
+### Bug Fixes
+
+* cleaner tabs in the add-food window ([992994f](https://github.com/Rudze/WEB-FoodTraking/commit/992994f0bbd54ceac6b782b8b2870f0f359b3660))
+
 ## [1.0.3](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.2...v1.0.3) (2026-12-09)
 
 ### Bug Fixes
