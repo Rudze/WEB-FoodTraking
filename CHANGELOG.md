@@ -1,3 +1,9 @@
+## [1.0.10](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.9...v1.0.10) (2026-12-10)
+
+### Bug Fixes
+
+* community tab with per-account privacy settings ([475b840](https://github.com/Rudze/WEB-FoodTraking/commit/475b840e9903cf2720d8a67a5ea5303f313ab184))
+
 ## [1.0.9](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.8...v1.0.9) (2026-12-10)
 
 ### Bug Fixes
