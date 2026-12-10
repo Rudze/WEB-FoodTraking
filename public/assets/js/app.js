@@ -59,6 +59,9 @@ function dayLabel(day) {
 const liters = (ml) => `${(ml / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} L`;
 const grams = (g) => `${Math.round(g * 10) / 10} g`.replace('.', ',');
 const round = (n) => Math.round(n);
+// Nombre saisi au clavier (virgule ou point)
+const parseNum = (v) => Number(String(v ?? '').trim().replace(',', '.'));
+const fmtNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -277,6 +280,13 @@ function renderUser() {
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
 }
 
+// « 3 portions · » si l'entrée a une portion et un nombre rond de portions
+function portionsText(f) {
+  const ratio = f.serving_g ? f.quantity_g / f.serving_g : 0;
+  if (!ratio || Math.abs(ratio * 4 - Math.round(ratio * 4)) > 0.01) return '';
+  return `${fmtNum(ratio)} portion${ratio > 1 ? 's' : ''} · `;
+}
+
 function totals() {
   return state.foods.reduce((sum, item) => {
     const n = nutrition(item);
@@ -316,7 +326,7 @@ function renderFoods() {
         ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
         <div class="entry-info">
           <p class="entry-name">${esc(f.name)}</p>
-          <p class="entry-meta">${f.brand ? `${esc(f.brand)} · ` : ''}${grams(f.quantity_g)}</p>
+          <p class="entry-meta">${f.brand ? `${esc(f.brand)} · ` : ''}${portionsText(f)}${grams(f.quantity_g)}</p>
         </div>
         <p class="entry-kcal">${round(nutrition(f).kcal)} kcal</p>
         <button class="icon-btn icon-btn-sm" data-food-edit="${f.id}" aria-label="Modifier la quantité"><ion-icon name="create-outline"></ion-icon></button>
@@ -352,17 +362,7 @@ $('[data-meals]').addEventListener('click', async (event) => {
     renderFoods();
   }
 
-  if (edit) {
-    const item = state.foods.find((f) => f.id === Number(edit.dataset.foodEdit));
-    const value = prompt(`Quantité de « ${item.name} » (g)`, item.quantity_g);
-    const quantity = Number(String(value ?? '').replace(',', '.'));
-    if (!value || !(quantity > 0)) return;
-    try {
-      const updated = await api(`/foods/${item.id}`, { method: 'PATCH', body: { quantity_g: quantity } });
-      Object.assign(item, updated);
-      renderFoods();
-    } catch (err) { toast(err.message); }
-  }
+  if (edit) openEntryEditor(state.foods.find((f) => f.id === Number(edit.dataset.foodEdit)));
 });
 
 
@@ -487,33 +487,78 @@ function showProduct(product) {
   $('[data-product-per100]').textContent =
     `Pour 100 g : ${round(product.kcal_100g)} kcal · P ${grams(product.proteins_100g)} · G ${grams(product.carbs_100g)} · L ${grams(product.fat_100g)}`;
 
-  // Raccourcis de quantité : portion indiquée par le produit + valeurs courantes
-  const presets = [...new Set([product.serving_g, 50, 100, 150, 200].filter(Boolean).map(round))];
-  $('[data-qty-presets]').innerHTML = presets.map((g) =>
-    `<button type="button" class="chip" data-qty-preset="${g}">${g} g${g === round(product.serving_g) ? ' (portion)' : ''}</button>`).join('');
-
-  $('[data-qty]').value = round(product.serving_g || 100);
-  updatePreview();
+  // Unité « portion » seulement si l'aliment en donne une (Open Food Facts ou fiche du site)
+  const serving = hasServing(product);
+  $('[data-unit-serving]').hidden = !serving;
+  if (serving) setUnit('serving', 1); else setUnit('g', 100);
   showStep('detail');
   stopScanner();
 }
 
+const qtyInput = $('[data-qty]');
+const hasServing = (p) => Number(p?.serving_g) > 0;
+const currentUnit = () => $('[data-unit-switch] input:checked').value;
+
+// Quantité saisie convertie en grammes
+const qtyGrams = () => (currentUnit() === 'serving' ? parseNum(qtyInput.value) * state.product.serving_g : parseNum(qtyInput.value)) || 0;
+
+function servingText(p) {
+  const g = grams(p.serving_g);
+  const label = String(p.serving_label || '').trim();
+  // « 65 g » n'apporte rien de plus ; « 1 cookie (65 g) » oui
+  return label && label.replace(/\s/g, '').toLowerCase() !== g.replace(/\s/g, '').toLowerCase() ? `${label} · ${g}` : g;
+}
+
+function setUnit(unit, value) {
+  $(`[data-unit-switch] input[value="${unit}"]`).checked = true;
+  qtyInput.value = fmtNum(value);
+  updatePreview();
+}
+
+// Changement d'unité : on garde la même quantité réelle
+$('[data-unit-switch]').addEventListener('change', () => {
+  const p = state.product;
+  const value = parseNum(qtyInput.value) || 0;
+  if (currentUnit() === 'serving') qtyInput.value = fmtNum(value / p.serving_g);
+  else qtyInput.value = fmtNum(value * p.serving_g);
+  updatePreview();
+});
+
 function updatePreview() {
-  const quantity = Number($('[data-qty]').value) || 0;
-  const n = nutrition(state.product, quantity);
+  const p = state.product;
+  const quantity = qtyGrams();
+  $('[data-qty-hint]').textContent = hasServing(p)
+    ? `1 portion = ${servingText(p)}${currentUnit() === 'serving' ? ` · soit ${grams(quantity)}` : ''}`
+    : '';
+  const n = nutrition(p, quantity);
   $('[data-preview="kcal"]').textContent = `${round(n.kcal)} kcal`;
   $('[data-preview="proteins"]').textContent = grams(n.proteins);
   $('[data-preview="carbs"]').textContent = grams(n.carbs);
   $('[data-preview="fat"]').textContent = grams(n.fat);
 }
 
-$('[data-qty]').addEventListener('input', updatePreview);
+qtyInput.addEventListener('input', updatePreview);
 
-$('[data-qty-presets]').addEventListener('click', (event) => {
-  const btn = event.target.closest('[data-qty-preset]');
-  if (!btn) return;
-  $('[data-qty]').value = btn.dataset.qtyPreset;
-  updatePreview();
+// Modifier une entrée du journal : même écran que l'ajout, avec g / portion
+function openEntryEditor(item) {
+  state.editEntry = item;
+  state.pick = null;
+  $('[data-food-title]').textContent = 'Modifier la quantité';
+  $('[data-add-label]').textContent = 'Enregistrer';
+  foodModal.showModal();
+  showProduct({ ...item, source: 'entry' });
+  $('[data-step="detail"] [data-back]').hidden = true;
+  $('[data-fav-toggle]').hidden = true;
+  const ratio = item.serving_g ? item.quantity_g / item.serving_g : 0;
+  // Nombre de portions « rond » (ex. 1, 1,5, 2) : on garde l'unité portion, sinon grammes
+  if (hasServing(item) && Math.abs(ratio * 4 - Math.round(ratio * 4)) < 0.01) setUnit('serving', ratio);
+  else setUnit('g', item.quantity_g);
+}
+
+foodModal.addEventListener('close', () => {
+  state.editEntry = null;
+  $('[data-step="detail"] [data-back]').hidden = false;
+  $('[data-fav-toggle]').hidden = false;
 });
 
 $$('[data-back]').forEach((btn) => btn.addEventListener('click', () => showStep(btn.dataset.back || state.backStep || 'search')));
@@ -663,8 +708,19 @@ $('[data-custom-delete]').addEventListener('click', async () => {
 $('[data-add-form]').addEventListener('submit', async (event) => {
   event.preventDefault();
   const p = state.product;
+  const quantity = Math.round(qtyGrams() * 100) / 100;
+  if (!(quantity > 0)) { toast('Indique une quantité'); return; }
+  if (state.editEntry) {
+    const item = state.editEntry;
+    try {
+      Object.assign(item, await api(`/foods/${item.id}`, { method: 'PATCH', body: { quantity_g: quantity } }));
+      renderFoods();
+      foodModal.close();
+    } catch (err) { toast(err.message); }
+    return;
+  }
   if (state.pick === 'recipe') {
-    editor.items.push({ ...productFields(p), quantity_g: Number($('[data-qty]').value) });
+    editor.items.push({ ...productFields(p), quantity_g: quantity });
     renderEditorItems();
     foodModal.close();
     return;
@@ -672,11 +728,7 @@ $('[data-add-form]').addEventListener('submit', async (event) => {
   try {
     const entry = await api('/foods', {
       method: 'POST',
-      body: {
-        day: state.day, meal: state.meal, quantity_g: Number($('[data-qty]').value),
-        barcode: p.barcode, name: p.name, brand: p.brand, image_url: p.image_url,
-        kcal_100g: p.kcal_100g, proteins_100g: p.proteins_100g, carbs_100g: p.carbs_100g, fat_100g: p.fat_100g,
-      },
+      body: { ...productFields(p), day: state.day, meal: state.meal, quantity_g: quantity },
     });
     if (entry.day === state.day) { state.foods.push(entry); renderFoods(); }
     foodModal.close();
@@ -689,7 +741,7 @@ $('[data-add-form]').addEventListener('submit', async (event) => {
 
 // Champs utiles d'un aliment (journal, favoris, recettes)
 function productFields(p) {
-  const keys = ['source', 'custom_id', 'barcode', 'name', 'brand', 'image_url', 'serving_g', 'package',
+  const keys = ['source', 'custom_id', 'barcode', 'name', 'brand', 'image_url', 'serving_g', 'serving_label', 'package',
     'kcal_100g', 'proteins_100g', 'carbs_100g', 'fat_100g'];
   return Object.fromEntries(keys.map((k) => [k, p[k] ?? null]));
 }
@@ -828,7 +880,7 @@ function qtyRows(items, prefix) {
         <p class="entry-name">${esc(i.name)}</p>
         <p class="entry-meta">${round(nutrition(i).kcal)} kcal</p>
       </div>
-      <label class="qty-input"><input type="number" min="0.1" step="any" value="${i.quantity_g}" data-${prefix}-qty="${idx}" aria-label="Quantité en grammes"><span>g</span></label>
+      <label class="qty-input"><input type="text" inputmode="decimal" autocomplete="off" value="${fmtNum(i.quantity_g)}" data-${prefix}-qty="${idx}" aria-label="Quantité en grammes"><span>g</span></label>
       <button type="button" class="icon-btn icon-btn-sm" data-${prefix}-remove="${idx}" aria-label="Retirer"><ion-icon name="close"></ion-icon></button>
     </li>`).join('');
 }
@@ -843,7 +895,7 @@ function renderRecipeDraft() {
 $('[data-recipe-pick-items]').addEventListener('input', (event) => {
   const idx = event.target.dataset.draftQty;
   if (idx === undefined) return;
-  recipeDraft.items[idx].quantity_g = Number(event.target.value) || 0;
+  recipeDraft.items[idx].quantity_g = parseNum(event.target.value) || 0;
   event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(recipeDraft.items[idx]).kcal)} kcal`;
   $('[data-recipe-pick-total]').textContent = `Total : ${round(sumKcal(recipeDraft.items))} kcal`;
 });
@@ -922,7 +974,7 @@ $('[data-recipe-add-food]').addEventListener('click', () => openFoodModal(state.
 $('[data-recipe-items]').addEventListener('input', (event) => {
   const idx = event.target.dataset.editQty;
   if (idx === undefined) return;
-  editor.items[idx].quantity_g = Number(event.target.value) || 0;
+  editor.items[idx].quantity_g = parseNum(event.target.value) || 0;
   event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(editor.items[idx]).kcal)} kcal`;
   $('[data-recipe-total]').textContent = `Total : ${round(sumKcal(editor.items))} kcal`;
 });

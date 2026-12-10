@@ -238,6 +238,7 @@ function cleanItem(b) {
     brand: text(b.brand, 200),
     image_url: image && (image.startsWith('https://') || /^\/api\/custom-foods\/\d+\/image(\?v=\d+)?$/.test(image)) ? image : null,
     serving_g: b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000, fallback: null }) : null,
+    serving_label: text(b.serving_label, 60),
     kcal_100g: num(b.kcal_100g, { fallback: 0, max: 1000 }),
     proteins_100g: num(b.proteins_100g, { fallback: 0, max: 100 }),
     carbs_100g: num(b.carbs_100g, { fallback: 0, max: 100 }),
@@ -249,12 +250,14 @@ async function insertFood(db, userId, day, meal, raw) {
   const f = cleanItem(raw);
   const { rows } = await db.query(
     `INSERT INTO food_entries
-       (user_id, day, meal, barcode, name, brand, image_url, quantity_g, kcal_100g, proteins_100g, carbs_100g, fat_100g)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+       (user_id, day, meal, barcode, name, brand, image_url, quantity_g, kcal_100g, proteins_100g, carbs_100g, fat_100g,
+        serving_g, serving_label)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
     [
       userId, day, meal, f.barcode, f.name, f.brand, f.image_url,
       num(raw.quantity_g, { min: 0.1, max: 10000 }),
       f.kcal_100g, f.proteins_100g, f.carbs_100g, f.fat_100g,
+      f.serving_g, f.serving_label,
     ],
   );
   return rows[0];
@@ -365,7 +368,7 @@ app.get('/api/month', auth, route(async (req, res) => {
    6. OPEN FOOD FACTS (proxy : User-Agent propre + format simplifié)
 ------------------------------------------------- */
 
-const OFF_FIELDS = 'code,product_name,product_name_fr,brands,nutriments,image_small_url,serving_quantity,quantity';
+const OFF_FIELDS = 'code,product_name,product_name_fr,brands,nutriments,image_small_url,serving_quantity,serving_size,quantity';
 
 function cleanProduct(p) {
   const n = p.nutriments || {};
@@ -377,6 +380,7 @@ function cleanProduct(p) {
     brand: brands.map((b) => b.replace(/^[a-z]{2}:/, '').trim()).filter(Boolean).slice(0, 2).join(', ') || null,
     image_url: p.image_small_url || null,
     serving_g: Number(p.serving_quantity) || null,
+    serving_label: p.serving_size || null,   // ex. « 1 cookie (65 g) », tel que donné par Open Food Facts
     package: p.quantity || null,
     kcal_100g: n['energy-kcal_100g'] ?? (n.energy_100g ? n.energy_100g / 4.184 : 0),
     proteins_100g: n.proteins_100g ?? 0,
@@ -411,6 +415,7 @@ const customProduct = (c) => ({
   brand: c.brand,
   image_url: c.image_updated_at ? `/api/custom-foods/${c.id}/image?v=${new Date(c.image_updated_at).getTime()}` : null,
   serving_g: c.serving_g,
+  serving_label: null,
   package: c.quantity,
   kcal_100g: c.kcal_100g,
   proteins_100g: c.proteins_100g,

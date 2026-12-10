@@ -107,3 +107,7 @@ ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS fiber_100g NUMERIC(8, 2);
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS salt_100g NUMERIC(8, 2);
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image BYTEA;
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image_updated_at TIMESTAMPTZ;
+
+-- Portion de l'aliment gardée avec l'entrée du journal (pour la modifier « à la pièce »)
+ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS serving_g NUMERIC(8, 2);
+ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS serving_label TEXT;
