@@ -991,9 +991,14 @@ $('[data-recipe-delete]').addEventListener('click', async () => {
 });
 
 
-/* --- Scanner de code-barres (caméra) : bibliothèque html5-qrcode chargée à la demande --- */
+/* --- Scanner de code-barres ---
+   La caméra est ouverte directement au clic (exigence de Safari iOS).
+   Lecture : BarcodeDetector du navigateur s'il existe (Chrome Android), sinon ZXing chargé à la demande.
+   Secours : « photo du code-barres » (appareil photo du téléphone), lue de la même façon. */
 
-let scanner = null;
+const BARCODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+const scan = { stream: null, timer: null };
+let readerPromise = null;
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -1005,64 +1010,186 @@ function loadScript(src) {
   });
 }
 
-// Ouvre la caméra dans la zone .scanner qui contient l'élément viewId, puis appelle onCode(code)
+// Renvoie une fonction read(source) -> code | null (source = <video>, <img> ou <canvas>)
+function getBarcodeReader() {
+  if (!readerPromise) {
+    readerPromise = (async () => {
+      if ('BarcodeDetector' in window) {
+        try {
+          const supported = await window.BarcodeDetector.getSupportedFormats();
+          const formats = BARCODE_FORMATS.filter((f) => supported.includes(f));
+          if (formats.length) {
+            const detector = new window.BarcodeDetector({ formats });
+            return async (source) => (await detector.detect(source))[0]?.rawValue || null;
+          }
+        } catch { /* on passe à ZXing */ }
+      }
+      if (!window.ZXing) await loadScript('https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js');
+      const Z = window.ZXing;
+      const reader = new Z.MultiFormatReader();
+      reader.setHints(new Map([
+        [Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]],
+        [Z.DecodeHintType.TRY_HARDER, true],
+      ]));
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      return async (source) => {
+        const w = source.videoWidth || source.naturalWidth || source.width;
+        const h = source.videoHeight || source.naturalHeight || source.height;
+        if (!w || !h) return null;
+        const scale = Math.min(1, 1280 / Math.max(w, h));
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        try {
+          const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
+          return reader.decode(bitmap).getText();
+        } catch {
+          return null;   // rien trouvé sur cette image
+        } finally {
+          reader.reset();
+        }
+      };
+    })().catch((err) => { readerPromise = null; throw err; });
+  }
+  return readerPromise;
+}
+
+function cameraError(err) {
+  if (!window.isSecureContext) return 'La caméra demande une connexion sécurisée (https).';
+  if (err?.name === 'NotAllowedError') return 'Accès à la caméra refusé : autorise-le pour ce site dans les réglages du navigateur, ou utilise le bouton photo.';
+  if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return 'Aucune caméra trouvée : utilise le bouton photo ou tape le code.';
+  if (err?.name === 'NotReadableError') return 'La caméra est déjà utilisée par une autre app.';
+  return `Caméra indisponible (${err?.message || err}) : utilise le bouton photo ou tape le code.`;
+}
+
+// Ouvre la caméra dans la zone .scanner qui contient viewId ; appelle onCode(code) dès qu'un code est lu
 async function startScanner(viewId, statusEl, onCode) {
-  await stopScanner();
-  const box = document.getElementById(viewId).closest('[data-scanner]');
+  stopScanner();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    statusEl.textContent = cameraError(new Error('caméra non prise en charge par ce navigateur'));
+    return;
+  }
+  statusEl.textContent = 'Ouverture de la caméra…';
+  // Premier appel async du clic : la caméra est demandée tout de suite
+  const streamPromise = navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  let stream;
+  try {
+    stream = await streamPromise;
+  } catch (err) {
+    statusEl.textContent = cameraError(err);
+    return;
+  }
+
+  const view = document.getElementById(viewId);
+  const box = view.closest('[data-scanner]');
+  view.innerHTML = '<video playsinline muted autoplay></video><span class="scan-frame"></span>';
+  const video = view.querySelector('video');
+  video.srcObject = stream;
   box.hidden = false;
   box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  statusEl.textContent = 'Vise le code-barres avec la caméra…';
+  scan.stream = stream;
+  await video.play().catch(() => {});
+  statusEl.textContent = 'Vise le code-barres dans le cadre…';
+
+  let read;
   try {
-    if (!window.Html5Qrcode) await loadScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js');
-    const F = window.Html5QrcodeSupportedFormats;
-    scanner = new window.Html5Qrcode(viewId, {
-      formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E],
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      verbose: false,
-    });
-    await scanner.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: (w, h) => ({ width: Math.min(300, w * 0.9), height: Math.min(160, h * 0.6) }) },
-      (code) => { stopScanner(); onCode(code); },
-    );
+    read = await getBarcodeReader();
   } catch (err) {
     stopScanner();
-    statusEl.textContent = `Caméra indisponible : ${err.message || err}. Tape le code-barres à la main.`;
+    statusEl.textContent = `${err.message} : utilise le bouton photo ou tape le code.`;
+    return;
+  }
+
+  const tick = async () => {
+    if (scan.stream !== stream) return;   // arrêté entre-temps
+    let code = null;
+    if (video.readyState >= 2) { try { code = await read(video); } catch { /* image suivante */ } }
+    if (scan.stream !== stream) return;
+    if (code) {
+      if (navigator.vibrate) navigator.vibrate(80);
+      stopScanner();
+      statusEl.textContent = '';
+      onCode(code);
+      return;
+    }
+    scan.timer = setTimeout(tick, 200);
+  };
+  tick();
+}
+
+function stopScanner() {
+  clearTimeout(scan.timer);
+  if (scan.stream) scan.stream.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+  $$('[data-scanner]').forEach((box) => {
+    box.hidden = true;
+    box.querySelector('.scanner-view').innerHTML = '';
+  });
+}
+
+// Lit un code-barres sur une photo (secours si la caméra en direct ne marche pas)
+async function readBarcodeFromFile(file) {
+  const read = await getBarcodeReader();
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return await read(img);
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
-async function stopScanner() {
-  $$('[data-scanner]').forEach((box) => { box.hidden = true; });
-  if (!scanner) return;
-  const s = scanner;
-  scanner = null;
-  try { if (s.isScanning) await s.stop(); s.clear(); } catch { /* déjà arrêté */ }
+// Formulaire « créer un aliment » : le code lu remplit le champ
+async function fillCreateBarcode(code) {
+  const status = $('[data-create-scan-status]');
+  createForm.barcode.value = code;
+  status.textContent = '';
+  // Déjà connu (Open Food Facts ou site) ? On le propose directement au lieu d'un doublon
+  try {
+    const product = await api(`/off/product/${code}`);
+    toast('Ce produit existe déjà : le voici');
+    showProduct(product);
+  } catch {
+    toast(`Code-barres ${code} ajouté`);
+  }
 }
 
 $('[data-scan-btn]').addEventListener('click', () => (
-  scanner ? stopScanner() : startScanner('scanner-view', foodStatus, lookupBarcode)
+  scan.stream ? stopScanner() : startScanner('scanner-view', foodStatus, lookupBarcode)
 ));
 
-// Formulaire « créer un aliment » : le scan remplit le champ code-barres
-$('[data-create-scan-btn]').addEventListener('click', () => {
-  if (scanner) { stopScanner(); return; }
-  const status = $('[data-create-scan-status]');
-  startScanner('create-scanner-view', status, async (code) => {
-    createForm.barcode.value = code;
-    status.textContent = '';
-    // Déjà connu (Open Food Facts ou site) ? On le propose directement au lieu d'un doublon
-    try {
-      const product = await api(`/off/product/${code}`);
-      toast('Ce produit existe déjà : le voici');
-      showProduct(product);
-    } catch {
-      $('[data-create-error]').textContent = '';
-      toast(`Code-barres ${code} ajouté`);
-    }
-  });
-});
+$('[data-create-scan-btn]').addEventListener('click', () => (
+  scan.stream ? stopScanner() : startScanner('create-scanner-view', $('[data-create-scan-status]'), fillCreateBarcode)
+));
 
 $$('[data-scan-stop]').forEach((btn) => btn.addEventListener('click', stopScanner));
+
+$$('[data-scan-photo]').forEach((input) => input.addEventListener('change', async () => {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const target = input.dataset.scanPhoto;
+  const status = target === 'create' ? $('[data-create-scan-status]') : foodStatus;
+  stopScanner();
+  status.textContent = 'Lecture du code-barres…';
+  try {
+    const code = await readBarcodeFromFile(file);
+    if (!code) {
+      status.textContent = 'Aucun code-barres lu : reprends la photo de plus près, bien nette et à plat.';
+      return;
+    }
+    status.textContent = '';
+    if (target === 'create') fillCreateBarcode(code); else lookupBarcode(code);
+  } catch (err) {
+    status.textContent = err.message;
+  }
+}));
 
 
 /* -------------------------------------------------

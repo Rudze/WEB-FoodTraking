@@ -406,11 +406,12 @@
       <form class="search-bar" data-search-form>
         <ion-icon name="search-outline"></ion-icon>
         <input type="search" class="search-input" name="q" placeholder="Rechercher un aliment ou un code-barres" autocomplete="off" data-search-input>
-        <button type="button" class="icon-btn" data-scan-btn aria-label="Scanner un code-barres"><ion-icon name="barcode-outline"></ion-icon></button>
+        <button type="button" class="icon-btn" data-scan-btn aria-label="Scanner un code-barres avec la caméra"><ion-icon name="barcode-outline"></ion-icon></button>
+        <label class="icon-btn" aria-label="Photo du code-barres" title="Photo du code-barres"><ion-icon name="camera-outline"></ion-icon><input type="file" accept="image/*" capture="environment" hidden data-scan-photo="search"></label>
       </form>
 
       <div class="scanner" data-scanner hidden>
-        <div id="scanner-view"></div>
+        <div class="scanner-view" id="scanner-view"></div>
         <button class="chip" data-scan-stop>Arrêter le scan</button>
       </div>
 
@@ -451,11 +452,12 @@
           <div class="field"><span>Code-barres</span>
             <div class="input-scan">
               <input type="text" name="barcode" class="form-input" inputmode="numeric" pattern="\d{8,14}" maxlength="14" aria-label="Code-barres">
-              <button type="button" class="icon-btn" data-create-scan-btn aria-label="Scanner le code-barres"><ion-icon name="barcode-outline"></ion-icon></button>
+              <button type="button" class="icon-btn" data-create-scan-btn aria-label="Scanner le code-barres avec la caméra"><ion-icon name="barcode-outline"></ion-icon></button>
+              <label class="icon-btn" aria-label="Photo du code-barres" title="Photo du code-barres"><ion-icon name="camera-outline"></ion-icon><input type="file" accept="image/*" capture="environment" hidden data-scan-photo="create"></label>
             </div>
             <!-- Caméra pour lire le code-barres du produit à créer -->
             <div class="scanner" data-scanner hidden>
-              <div id="create-scanner-view"></div>
+              <div class="scanner-view" id="create-scanner-view"></div>
               <button type="button" class="chip" data-scan-stop>Arrêter le scan</button>
             </div>
             <p class="scan-status" data-create-scan-status></p>
