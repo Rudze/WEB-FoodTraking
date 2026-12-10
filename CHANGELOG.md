@@ -1,3 +1,9 @@
+## [1.0.9](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.8...v1.0.9) (2026-12-10)
+
+### Bug Fixes
+
+* serving unit when the product has one, numeric keypad, no gram presets ([9ab6cb4](https://github.com/Rudze/WEB-FoodTraking/commit/9ab6cb481e03e772a86a0ec817a71427730e7cd0))
+
 ## [1.0.8](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.7...v1.0.8) (2026-12-10)
 
 ### Bug Fixes
