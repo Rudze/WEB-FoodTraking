@@ -1,11 +1,25 @@
-# FoodTracking
+<h2 align="center">
+FoodTracking
+</h2>
+
+---
+
+<div align="center">
+<img alt="FoodTracking food diary" src="./assets_readme/images/background.png" />
+</div>
+
+<br/>
 
 <div align="center">
 
 <a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/built-with-love.svg" height="35" /></a> &nbsp;
-<a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/made-with-javascript.svg" height="35" /></a> &nbsp;
 <a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/uses-html.svg" height="35" /></a> &nbsp;
-<a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/uses-css.svg" height="35" /></a>
+<a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/uses-css.svg" height="35" /></a> &nbsp;
+<a href="https://forthebadge.com"><img alt="forthebadge" src="https://forthebadge.com/images/badges/made-with-javascript.svg" height="35" /></a> &nbsp;
+<a href="https://nodejs.org"><img alt="Node.js" src="https://img.shields.io/badge/Node.js-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white" height="35" /></a> &nbsp;
+<a href="https://www.postgresql.org"><img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" height="35" /></a> &nbsp;
+<a href="https://www.docker.com"><img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" height="35" /></a> &nbsp;
+<a href="https://world.openfoodfacts.org"><img alt="Open Food Facts" src="https://img.shields.io/badge/Open_Food_Facts-341100?style=for-the-badge&logo=openfoodfacts&logoColor=white" height="35" /></a>
 
 </div>
 
@@ -13,28 +27,24 @@
 
 ## About the Project
 
-A self-hosted **food diary and water tracker**, in the spirit of FatSecret.
+This project is a **self-hosted food diary and water tracker**, in the spirit of FatSecret.
 
-Food data comes from **[Open Food Facts](https://world.openfoodfacts.org)** (text search or barcode scan). Everything is stored in the **PostgreSQL** database of my home server, and the app runs in a **Docker** container next to it.
+The main goal is to **log meals day by day** with real product data from **Open Food Facts** (search or barcode scan), and to keep everything in my own **PostgreSQL** database.
 
-The front-end follows my web template (`WEB-Template`): left panel, content box on the right, navbar in the top-right corner.
+It is a plain **HTML / CSS / JavaScript** front-end (same layout as my other sites) served by a small **Node.js / Express** API, packaged as one **Docker** container.
 
 ---
 
 ## Features
 
-* ✅ Accounts (sign up / log in, secure session cookie, scrypt passwords)
-* ✅ **Day picker**: previous / next day, "today" button and a month calendar (dots on days with data)
-* ✅ **Food diary** with 4 meals: breakfast, lunch, dinner, snacks
-* ✅ Open Food Facts **search** and **barcode scanner** (camera, or type the barcode)
-* ✅ Quantity in grams with live calories / proteins / carbs / fat
-* ✅ Daily calorie goal + macro totals
-* ✅ **Water tab**: one tap on **+** adds your bottle size (default 1 L), undo button, history, daily goal
-* ✅ **Custom foods** for products missing from Open Food Facts, optionally sent to Open Food Facts with your OFF account (`OFF_USER` / `OFF_PASSWORD`)
-* ✅ **Favorites**: star a food to find it in the Favorites tab
-* ✅ **Recipes** page: name, photo, foods with quantities; add a whole recipe to a meal in one click, or adjust quantities first
-* ✅ Settings: name, calorie goal, water goal, "+" volume
-* ✅ Responsive (mobile navbar at the bottom)
+* ✅ **Accounts** with secure session cookies and scrypt passwords, profile picture
+* ✅ **Day picker** and month **calendar**, 4 meals: breakfast, lunch, dinner, snacks
+* ✅ **Open Food Facts search** and **barcode scanner** (live camera or photo of the barcode)
+* ✅ **Calories and macros** per meal and per day, with a daily goal
+* ✅ **Custom foods** with a full label (photo with cropping, nutrients, ingredients), optionally **sent to Open Food Facts**
+* ✅ **Favorites** and **Recipes** (photo + foods): add a whole recipe to a meal in one click, or adjust quantities first
+* ✅ **Water tracking**: one tap on **+** adds your bottle size (default 1 L)
+* ✅ **Responsive**: works on desktop and phone
 
 ---
 
@@ -42,73 +52,45 @@ The front-end follows my web template (`WEB-Template`): left panel, content box 
 
 ```text
 WEB-FoodTraking/
-├── public/                   # front-end (HTML / CSS / vanilla JS, from WEB-Template)
-│   ├── index.html
-│   └── assets/
-│       ├── css/style.css     # section 1 = theme variables
-│       └── js/
-│           ├── script.js     # template: panel, page navigation, background
-│           └── app.js        # the app: auth, diary, search, scanner, water
+├── public/              # front-end: index.html, assets/css, assets/js (app.js = the app)
 ├── server/
-│   ├── index.js              # Express API + static files
-│   ├── db.js                 # PostgreSQL pool, runs schema.sql at start
-│   └── schema.sql            # tables (users, sessions, food_entries, water_entries)
+│   ├── index.js         # Express API + static files
+│   ├── db.js            # PostgreSQL pool
+│   └── schema.sql       # tables, created at start-up
+├── assets_readme/       # README images
 ├── Dockerfile
-├── docker-compose.yml        # joins the external "homelab" Docker network
-└── .env.example
+├── docker-compose.yml
+└── .env.example         # settings (database, cookies, Open Food Facts account)
 ```
-
----
-
-## API
-
-| Method | Route | Description |
-| --- | --- | --- |
-| POST | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | Account |
-| GET / PUT | `/api/me` | Profile and goals |
-| GET / POST | `/api/foods?day=YYYY-MM-DD` · `/api/foods` | Diary entries |
-| PATCH / DELETE | `/api/foods/:id` | Edit quantity / delete |
-| GET / POST / DELETE | `/api/water?day=` · `/api/water` · `/api/water/:id` | Water |
-| GET | `/api/month?month=YYYY-MM` | Calendar totals |
-| GET | `/api/off/search?q=` · `/api/off/product/:barcode` | Open Food Facts proxy |
 
 ---
 
 ## Installation
 
-### 1. Database
+### Requirements
 
-On the server, create a role and a database in the `postgres` container (tables are created by the app at start-up):
+* **Docker** with Docker Compose
+* A **PostgreSQL** database (a role and an empty database for the app)
+* **HTTPS** in front of the app (needed for the camera)
 
-```bash
-docker exec -it postgres psql -U postgres
-```
-
-```sql
-CREATE ROLE foodtracking LOGIN PASSWORD 'a-strong-password';
-CREATE DATABASE foodtracking OWNER foodtracking;
-```
-
-### 2. App
+### Setup
 
 ```bash
-git clone git@github.com:Rudze/WEB-FoodTraking.git /opt/homelab/foodtracking
-cd /opt/homelab/foodtracking
-cp .env.example .env      # set PGPASSWORD
+git clone https://github.com/Rudze/WEB-FoodTraking
+cd WEB-FoodTraking
+cp .env.example .env    # fill in the database settings
 docker compose up -d --build
 ```
 
-The container has no published port: HAProxy reaches it on the `homelab` network at `foodtracking:3000`. The camera (barcode scanner) needs **HTTPS**.
+The tables are created automatically on first start. Set `OFF_USER` / `OFF_PASSWORD` in `.env` to send new foods to Open Food Facts.
 
-### Local development
+---
 
-Needs Node 22 and a reachable PostgreSQL (`PGSSL=true` through `psql.rudydavid.fr`):
+## Roadmap
 
-```bash
-npm install
-cp .env.example .env      # COOKIE_SECURE=false for http://localhost
-npm run dev               # http://localhost:3000
-```
+* 📊 Weekly and monthly charts (calories, macros, water)
+* 🎯 Macro goals (proteins, carbs, fat)
+* ⚖️ Weight tracking
 
 ---
 
