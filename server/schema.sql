@@ -116,3 +116,10 @@ ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS serving_label TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS share_food BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS share_water BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS share_recipes BOOLEAN NOT NULL DEFAULT true;
+
+-- Fiche Open Food Facts corrigée sur le site : même code-barres, prioritaire sur OFF.
+-- image_url garde la photo d'Open Food Facts tant qu'aucune photo n'est envoyée.
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS from_off BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;

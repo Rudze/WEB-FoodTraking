@@ -42,6 +42,7 @@ It is a plain **HTML / CSS / JavaScript** front-end (same layout as my other sit
 * ✅ **Open Food Facts search** and **barcode scanner** (live camera or photo of the barcode)
 * ✅ **Calories and macros** per meal and per day, with a daily goal
 * ✅ **Custom foods** with a full label (photo with cropping, nutrients, ingredients), optionally **sent to Open Food Facts**
+* ✅ **Edit a food label**: fix outdated Open Food Facts values (or a custom food); the corrected label replaces the Open Food Facts one for every account (search, scan, favorites), past meals keep their values
 * ✅ **Favorites** and **Recipes** (photo + foods): add a whole recipe to a meal in one click, or adjust quantities first
 * ✅ **Water tracking**: one tap on **+** adds your bottle size (default 1 L)
 * ✅ **Responsive**: works on desktop and phone

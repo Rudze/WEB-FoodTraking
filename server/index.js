@@ -379,7 +379,8 @@ app.get('/api/month', auth, route(async (req, res) => {
    6. OPEN FOOD FACTS (proxy : User-Agent propre + format simplifié)
 ------------------------------------------------- */
 
-const OFF_FIELDS = 'code,product_name,product_name_fr,brands,nutriments,image_small_url,serving_quantity,serving_size,quantity';
+const OFF_FIELDS = 'code,product_name,product_name_fr,brands,nutriments,image_small_url,serving_quantity,serving_size,quantity,'
+  + 'categories,ingredients_text_fr,ingredients_text';
 
 function cleanProduct(p) {
   const n = p.nutriments || {};
@@ -397,6 +398,13 @@ function cleanProduct(p) {
     proteins_100g: n.proteins_100g ?? 0,
     carbs_100g: n.carbohydrates_100g ?? 0,
     fat_100g: n.fat_100g ?? 0,
+    // Détail de la fiche : sert à pré-remplir le formulaire « Modifier la fiche »
+    saturated_fat_100g: n['saturated-fat_100g'] ?? null,
+    sugars_100g: n.sugars_100g ?? null,
+    fiber_100g: n.fiber_100g ?? null,
+    salt_100g: n.salt_100g ?? null,
+    categories: p.categories || null,
+    ingredients: p.ingredients_text_fr || p.ingredients_text || null,
   };
 }
 
@@ -415,16 +423,17 @@ async function offFetch(url) {
 // Colonnes des aliments créés, sans la photo (lourde)
 const CUSTOM_COLS = `id, created_by, barcode, name, brand, serving_g, quantity, categories, ingredients,
   kcal_100g, proteins_100g, carbs_100g, fat_100g, saturated_fat_100g, sugars_100g, fiber_100g, salt_100g,
-  image_updated_at`;
+  image_updated_at, image_url, from_off`;
 
 const customProduct = (c) => ({
   source: 'custom',
   custom_id: c.id,
   created_by: c.created_by,
+  from_off: c.from_off,   // fiche Open Food Facts corrigée sur le site
   barcode: c.barcode,
   name: c.name,
   brand: c.brand,
-  image_url: c.image_updated_at ? `/api/custom-foods/${c.id}/image?v=${new Date(c.image_updated_at).getTime()}` : null,
+  image_url: c.image_updated_at ? `/api/custom-foods/${c.id}/image?v=${new Date(c.image_updated_at).getTime()}` : c.image_url,
   serving_g: c.serving_g,
   serving_label: null,
   package: c.quantity,
@@ -432,6 +441,12 @@ const customProduct = (c) => ({
   proteins_100g: c.proteins_100g,
   carbs_100g: c.carbs_100g,
   fat_100g: c.fat_100g,
+  saturated_fat_100g: c.saturated_fat_100g,
+  sugars_100g: c.sugars_100g,
+  fiber_100g: c.fiber_100g,
+  salt_100g: c.salt_100g,
+  categories: c.categories,
+  ingredients: c.ingredients,
 });
 
 async function searchCustom(q) {
@@ -452,8 +467,18 @@ app.get('/api/off/search', auth, route(async (req, res) => {
   // Nos aliments d'abord ; si Open Food Facts est en panne, on garde au moins les nôtres
   const [custom, off] = await Promise.allSettled([searchCustom(q), offFetch(url)]);
   if (custom.status === 'rejected') throw custom.reason;
-  const offList = off.status === 'fulfilled' ? (off.value?.hits || []).map(cleanProduct) : [];
+  let offList = off.status === 'fulfilled' ? (off.value?.hits || []).map(cleanProduct) : [];
   if (off.status === 'rejected' && custom.value.length === 0) throw off.reason;
+  // Produits OFF corrigés sur le site : on montre notre fiche à la place (même code-barres)
+  const codes = offList.map((p) => p.barcode).filter(Boolean);
+  if (codes.length) {
+    const { rows } = await query(`SELECT ${CUSTOM_COLS} FROM custom_foods WHERE barcode = ANY($1)`, [codes]);
+    const fixed = new Map(rows.map((c) => [c.barcode, customProduct(c)]));
+    const shown = new Set(custom.value.map((p) => p.barcode).filter(Boolean));
+    offList = offList
+      .map((p) => fixed.get(p.barcode) || p)
+      .filter((p) => !(p.source === 'custom' && shown.has(p.barcode)));
+  }
   res.json([...custom.value, ...offList]);
 }));
 
@@ -469,6 +494,32 @@ app.get('/api/off/product/:code', auth, route(async (req, res) => {
 
 const optNum = (v, max) => (v === undefined || v === null || v === '' ? null : num(v, { max }));
 
+// Valeurs d'une fiche (après le nom), dans l'ordre des colonnes brand → salt_100g
+const foodValues = (b) => [
+  text(b.brand, 200),
+  b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000 }) : null,
+  text(b.quantity, 60), text(b.categories, 300), text(b.ingredients, 3000),
+  num(b.kcal_100g, { max: 1000 }),
+  num(b.proteins_100g, { fallback: 0, max: 100 }),
+  num(b.carbs_100g, { fallback: 0, max: 100 }),
+  num(b.fat_100g, { fallback: 0, max: 100 }),
+  optNum(b.saturated_fat_100g, 100), optNum(b.sugars_100g, 100),
+  optNum(b.fiber_100g, 100), optNum(b.salt_100g, 100),
+];
+
+// Seules les photos d'Open Food Facts sont gardées en lien
+const offImageUrl = (url) => (/^https:\/\/images\.openfoodfacts\.org\//.test(String(url || '')) ? String(url).slice(0, 500) : null);
+
+// Les favoris gardent une copie de la fiche : on y reporte les nouvelles valeurs
+async function refreshFavorites(food) {
+  const product = customProduct(food);
+  const keys = [`c:${food.id}`, food.barcode && `b:${food.barcode}`].filter(Boolean);
+  const fields = ['source', 'custom_id', 'name', 'brand', 'image_url', 'serving_g', 'package',
+    'kcal_100g', 'proteins_100g', 'carbs_100g', 'fat_100g'];
+  const patch = Object.fromEntries(fields.map((k) => [k, product[k] ?? null]));
+  await query('UPDATE favorite_foods SET product = product || $2::jsonb WHERE key = ANY($1)', [keys, patch]);
+}
+
 app.post('/api/custom-foods', auth, route(async (req, res) => {
   const b = req.body;
   const name = text(b.name, 200);
@@ -476,22 +527,17 @@ app.post('/api/custom-foods', auth, route(async (req, res) => {
   const barcode = text(String(b.barcode ?? '').replace(/\D/g, ''), 14);
   const { rows } = await query(
     `INSERT INTO custom_foods (created_by, barcode, name, brand, serving_g, quantity, categories, ingredients,
-       kcal_100g, proteins_100g, carbs_100g, fat_100g, saturated_fat_100g, sugars_100g, fiber_100g, salt_100g)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       kcal_100g, proteins_100g, carbs_100g, fat_100g, saturated_fat_100g, sugars_100g, fiber_100g, salt_100g,
+       from_off, image_url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      ON CONFLICT (barcode) DO NOTHING RETURNING ${CUSTOM_COLS}`,
     [
-      req.user.id, barcode, name, text(b.brand, 200),
-      b.serving_g ? num(b.serving_g, { min: 0.1, max: 10000 }) : null,
-      text(b.quantity, 60), text(b.categories, 300), text(b.ingredients, 3000),
-      num(b.kcal_100g, { max: 1000 }),
-      num(b.proteins_100g, { fallback: 0, max: 100 }),
-      num(b.carbs_100g, { fallback: 0, max: 100 }),
-      num(b.fat_100g, { fallback: 0, max: 100 }),
-      optNum(b.saturated_fat_100g, 100), optNum(b.sugars_100g, 100),
-      optNum(b.fiber_100g, 100), optNum(b.salt_100g, 100),
+      req.user.id, barcode, name, ...foodValues(b),
+      Boolean(b.from_off && barcode), b.from_off ? offImageUrl(b.image_url) : null,
     ],
   );
   if (!rows[0]) throw new HttpError(409, 'Un aliment existe déjà avec ce code-barres');
+  if (rows[0].from_off) await refreshFavorites(rows[0]);
 
   // Envoi facultatif à Open Food Facts (il faut un code-barres et le compte OFF configuré)
   let off = null;
@@ -499,6 +545,29 @@ app.post('/api/custom-foods', auth, route(async (req, res) => {
     off = barcode ? await contributeToOff(rows[0]) : { ok: false, message: 'Code-barres requis pour Open Food Facts' };
   }
   res.status(201).json({ ...customProduct(rows[0]), off });
+}));
+
+// Corriger une fiche du site : ouvert à tous les comptes (les fiches sont partagées).
+// Les repas déjà notés gardent leurs valeurs ; les favoris sont mis à jour.
+app.put('/api/custom-foods/:id', auth, route(async (req, res) => {
+  const b = req.body;
+  const name = text(b.name, 200);
+  if (!name) throw new HttpError(400, 'Nom requis');
+  const { rows } = await query(
+    `UPDATE custom_foods SET name = $2, brand = $3, serving_g = $4, quantity = $5, categories = $6, ingredients = $7,
+       kcal_100g = $8, proteins_100g = $9, carbs_100g = $10, fat_100g = $11, saturated_fat_100g = $12,
+       sugars_100g = $13, fiber_100g = $14, salt_100g = $15, updated_by = $16, updated_at = now()
+     WHERE id = $1 RETURNING ${CUSTOM_COLS}`,
+    [Number(req.params.id), name, ...foodValues(b), req.user.id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
+  await refreshFavorites(rows[0]);
+
+  let off = null;
+  if (b.send_off && OFF_ENABLED) {
+    off = rows[0].barcode ? await contributeToOff(rows[0]) : { ok: false, message: 'Code-barres requis pour Open Food Facts' };
+  }
+  res.json({ ...customProduct(rows[0]), off });
 }));
 
 

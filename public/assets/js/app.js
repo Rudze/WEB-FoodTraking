@@ -435,7 +435,7 @@ async function search(q) {
           ${p.image_url ? `<img class="entry-img" src="${esc(p.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
           <span class="entry-info">
             <span class="entry-name">${esc(p.name)}</span>
-            <span class="entry-meta">${p.source === 'custom' ? '<span class="tag">Ajouté sur le site</span> ' : ''}${[p.brand, p.package].filter(Boolean).map(esc).join(' · ')}</span>
+            <span class="entry-meta">${p.source === 'custom' ? `<span class="tag">${siteTag(p)}</span> ` : ''}${[p.brand, p.package].filter(Boolean).map(esc).join(' · ')}</span>
           </span>
           <span class="entry-kcal">${round(p.kcal_100g)} kcal<small>/100 g</small></span>
         </button>
@@ -472,6 +472,9 @@ async function lookupBarcode(code) {
   }
 }
 
+// Étiquette des aliments du site : créés, ou fiches Open Food Facts corrigées
+const siteTag = (p) => (p.from_off ? 'Corrigé sur le site' : 'Ajouté sur le site');
+
 function showProduct(product) {
   // Retour vers la liste d'où vient le produit
   const current = $$('[data-step]', foodModal).find((el) => !el.hidden)?.dataset.step;
@@ -483,9 +486,11 @@ function showProduct(product) {
     ? `<img src="${esc(product.image_url)}" alt="">`
     : '<ion-icon name="fast-food-outline"></ion-icon>';
   $('[data-product-name]').textContent = product.name;
-  $('[data-product-brand]').textContent = [product.source === 'custom' && 'Ajouté sur le site', product.brand, product.package]
+  $('[data-product-brand]').textContent = [product.source === 'custom' && siteTag(product), product.brand, product.package]
     .filter(Boolean).join(' · ');
   $('[data-custom-delete]').hidden = !(product.source === 'custom' && product.created_by === state.user.id);
+  // Corriger la fiche : aliments du site, ou produits Open Food Facts avec un code-barres
+  $('[data-product-edit]').hidden = !(product.source === 'custom' || (product.source === 'off' && product.barcode));
   $('[data-product-per100]').textContent =
     `Pour 100 g : ${round(product.kcal_100g)} kcal · P ${grams(product.proteins_100g)} · G ${grams(product.carbs_100g)} · L ${grams(product.fat_100g)}`;
 
@@ -594,7 +599,18 @@ $$('[data-photo-slot]').forEach((slot) => {
   $('[data-photo-remove]', slot).addEventListener('click', () => setPhoto(slot, null));
 });
 
+function setCreateMode(food) {
+  state.editFood = food;
+  $('[data-create-intro]').textContent = food
+    ? 'Corrige les valeurs de l\'étiquette. La fiche est mise à jour pour tous les comptes (recherche, scan, favoris). Les repas déjà notés ne changent pas.'
+    : 'Recopie l\'étiquette. L\'aliment est enregistré sur le site pour tous les comptes (recherche et scan) et, si la case est cochée, envoyé à Open Food Facts.';
+  $('[data-create-submit-label]').textContent = food ? 'Enregistrer la fiche' : 'Créer l\'aliment';
+  $('[data-create-back]').dataset.back = food ? 'detail' : '';
+  createForm.barcode.readOnly = Boolean(food?.barcode);
+}
+
 $('[data-create-open]').addEventListener('click', () => {
+  setCreateMode(null);
   createForm.reset();
   $$('[data-photo-slot]').forEach((slot) => setPhoto(slot, null));
   $('[data-create-error]').textContent = '';
@@ -606,6 +622,35 @@ $('[data-create-open]').addEventListener('click', () => {
   stopScanner();
   showStep('create');
   createForm.name.focus();
+});
+
+// Modifier la fiche d'un aliment : même formulaire, pré-rempli
+$('[data-product-edit]').addEventListener('click', async () => {
+  let p = state.product;
+  // Fiche à jour et complète (la copie d'un favori ou d'une recherche peut être partielle)
+  if (p.barcode) {
+    try { p = await api(`/off/product/${p.barcode}`); } catch { /* on garde la fiche affichée */ }
+  }
+  setCreateMode(p);
+  createForm.reset();
+  $$('[data-photo-slot]').forEach((slot) => setPhoto(slot, null));
+  $('[data-create-error]').textContent = '';
+  $('[data-create-scan-status]').textContent = '';
+  const value = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
+  const decimal = (v) => (v === null || v === undefined || v === '' ? '' : fmtNum(Math.round(Number(v) * 100) / 100));
+  createForm.name.value = value(p.name);
+  createForm.brand.value = value(p.brand);
+  createForm.barcode.value = value(p.barcode);
+  createForm.quantity.value = value(p.package);
+  createForm.serving_g.value = decimal(p.serving_g);
+  createForm.categories.value = value(p.categories);
+  createForm.ingredients.value = value(p.ingredients);
+  NUTRI_FIELDS.forEach((key) => { createForm[key].value = decimal(p[key]); });
+  $('[data-off-contrib]').hidden = !state.user.off_contrib;
+  // Correction : pas d'envoi à Open Food Facts par défaut
+  if (createForm.send_off) createForm.send_off.checked = false;
+  showStep('create');
+  createForm.kcal_100g.focus();
 });
 
 const NUTRI_FIELDS = ['kcal_100g', 'fat_100g', 'saturated_fat_100g', 'carbs_100g', 'sugars_100g',
@@ -663,7 +708,19 @@ createForm.addEventListener('submit', async (event) => {
   submit.disabled = true;
   const notes = [];
   try {
-    let product = await api('/custom-foods', { method: 'POST', body });
+    const editing = state.editFood;
+    let product;
+    if (editing?.source === 'custom') {
+      product = await api(`/custom-foods/${editing.custom_id}`, { method: 'PUT', body });
+    } else if (editing) {
+      // Produit Open Food Facts : on crée notre fiche corrigée, avec le même code-barres
+      product = await api('/custom-foods', {
+        method: 'POST',
+        body: { ...body, barcode: editing.barcode, from_off: true, image_url: editing.image_url },
+      });
+    } else {
+      product = await api('/custom-foods', { method: 'POST', body });
+    }
     if (product.off) notes.push(product.off);
 
     // Photos : celle du produit reste sur le site, les 2 autres vont seulement à Open Food Facts
@@ -684,10 +741,16 @@ createForm.addEventListener('submit', async (event) => {
     }
 
     const failed = notes.filter((n) => !n.ok);
+    const done = editing ? 'mis à jour' : 'créé';
     toast(failed.length
-      ? `${product.name} créé · ${failed.map((n) => n.message).join(' · ')}`
-      : `${product.name} créé${notes.length ? ' et envoyé à Open Food Facts ✓' : ''}`);
+      ? `${product.name} ${done} · ${failed.map((n) => n.message).join(' · ')}`
+      : `${product.name} ${done}${notes.length ? ' et envoyé à Open Food Facts ✓' : ''}`);
     missingBarcode = null;
+    if (editing) {
+      await loadFavorites().catch(() => {});
+      if (searchInput.value.trim()) search(searchInput.value);
+    }
+    setCreateMode(null);
     showProduct(product);
   } catch (err) {
     error.textContent = err.message;

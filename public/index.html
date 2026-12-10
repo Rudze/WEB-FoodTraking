@@ -484,7 +484,7 @@
 
     <!-- Étape « créer » : fiche complète, comme sur Open Food Facts -->
     <div class="food-step" data-step="create" hidden>
-      <p class="food-status">Recopie l'étiquette. L'aliment est enregistré sur le site pour tous les comptes (recherche et scan) et, si la case est cochée, envoyé à Open Food Facts.</p>
+      <p class="food-status" data-create-intro>Recopie l'étiquette. L'aliment est enregistré sur le site pour tous les comptes (recherche et scan) et, si la case est cochée, envoyé à Open Food Facts.</p>
 
       <form class="form" data-create-form>
 
@@ -603,10 +603,10 @@
         <p class="form-error" data-create-error role="alert"></p>
 
         <div class="form-actions">
-          <button type="button" class="link-btn" data-back>← Retour</button>
+          <button type="button" class="link-btn" data-back data-create-back>← Retour</button>
           <button class="form-btn" type="submit" data-create-submit>
             <ion-icon name="save-outline"></ion-icon>
-            <span>Créer l'aliment</span>
+            <span data-create-submit-label>Créer l'aliment</span>
           </button>
         </div>
       </form>
@@ -646,6 +646,7 @@
 
         <div class="form-actions">
           <button type="button" class="link-btn" data-back>← Retour</button>
+          <button type="button" class="link-btn" data-product-edit hidden>Modifier la fiche</button>
           <button type="button" class="link-btn link-danger" data-custom-delete hidden>Supprimer de la base</button>
           <button class="form-btn" type="submit">
             <ion-icon name="add"></ion-icon>
