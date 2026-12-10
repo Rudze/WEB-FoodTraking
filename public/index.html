@@ -129,6 +129,7 @@
           <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="eau">Eau</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes</button></li>
+          <li class="navbar-item"><button class="navbar-link" data-nav-link="communaute">Communauté</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
         </ul>
       </nav>
@@ -263,6 +264,56 @@
       </article>
 
 
+      <!-- ===== PAGE : COMMUNAUTÉ ===== -->
+      <article data-page="communaute">
+
+        <header>
+          <h2 class="h2 article-title">Communauté</h2>
+        </header>
+
+        <!-- Liste des comptes -->
+        <div data-community-list>
+          <section class="text-block">
+            <p>Les autres comptes du site. Tu vois leur journal, leur eau et leurs recettes seulement s'ils les partagent (à régler dans <button class="link-btn" data-goto="reglages">Réglages</button>).</p>
+          </section>
+          <ul class="member-grid" data-members></ul>
+        </div>
+
+        <!-- Profil d'un compte -->
+        <div data-member-view hidden>
+          <button class="link-btn" data-member-back>← Communauté</button>
+
+          <div class="member-head">
+            <figure class="member-avatar" data-member-avatar></figure>
+            <div>
+              <h3 class="h3" data-member-name>—</h3>
+              <p class="member-shares" data-member-shares></p>
+            </div>
+          </div>
+
+          <div class="tabs member-tabs">
+            <button type="button" class="tab active" data-member-tab="journal"><ion-icon name="today-outline"></ion-icon><span>Journal</span></button>
+            <button type="button" class="tab" data-member-tab="recipes"><ion-icon name="book-outline"></ion-icon><span>Recettes</span></button>
+          </div>
+
+          <div data-member-panel="journal">
+            <div class="day-bar">
+              <button class="icon-btn" data-mday-prev aria-label="Jour précédent"><ion-icon name="chevron-back"></ion-icon></button>
+              <span class="day-label" data-mday-label>—</span>
+              <button class="icon-btn" data-mday-next aria-label="Jour suivant"><ion-icon name="chevron-forward"></ion-icon></button>
+              <button class="chip" data-mday-today>Aujourd'hui</button>
+            </div>
+            <div data-member-day></div>
+          </div>
+
+          <div data-member-panel="recipes" hidden>
+            <ul class="recipe-grid" data-member-recipes></ul>
+          </div>
+        </div>
+
+      </article>
+
+
       <!-- ===== PAGE : RÉGLAGES ===== -->
       <article data-page="reglages">
 
@@ -315,6 +366,14 @@
             <option value="1000">Bouteille 1 L</option>
             <option value="1500">Bouteille 1,5 L</option>
           </datalist>
+
+          <h3 class="h3 section-title">Confidentialité</h3>
+          <p class="scan-status privacy-hint">Ce que les autres comptes voient dans l'onglet Communauté. Décoché = privé.</p>
+          <div class="privacy-list">
+            <label class="check"><input type="checkbox" name="share_food"><span><strong>Journal alimentaire</strong> : repas, calories et macros</span></label>
+            <label class="check"><input type="checkbox" name="share_water"><span><strong>Eau</strong> : ce que tu bois chaque jour</span></label>
+            <label class="check"><input type="checkbox" name="share_recipes"><span><strong>Recettes</strong> : les autres peuvent les voir et les copier</span></label>
+          </div>
 
           <div class="form-actions">
             <p class="form-status" data-settings-status role="status"></p>
@@ -644,6 +703,29 @@
 
     </form>
 
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : VOIR LA RECETTE D'UN AUTRE COMPTE
+  -->
+  <dialog class="modal recipe-modal" data-recipe-view>
+    <header class="modal-head">
+      <h3 class="h3" data-recipe-view-name>Recette</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+    <figure class="recipe-view-img" data-recipe-view-img></figure>
+    <p class="product-brand" data-recipe-view-author></p>
+    <h3 class="h3 section-title">Aliments</h3>
+    <ul class="entry-list" data-recipe-view-items></ul>
+    <p class="recipe-total" data-recipe-view-total></p>
+    <div class="form-actions">
+      <span></span>
+      <button type="button" class="form-btn" data-recipe-copy>
+        <ion-icon name="copy-outline"></ion-icon>
+        <span>Copier dans mes recettes</span>
+      </button>
+    </div>
   </dialog>
 
 

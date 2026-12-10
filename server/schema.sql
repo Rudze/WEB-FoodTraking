@@ -111,3 +111,8 @@ ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image_updated_at TIMESTAMPTZ;
 -- Portion de l'aliment gardée avec l'entrée du journal (pour la modifier « à la pièce »)
 ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS serving_g NUMERIC(8, 2);
 ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS serving_label TEXT;
+
+-- Communauté : ce que chaque compte montre aux autres
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_food BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_water BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_recipes BOOLEAN NOT NULL DEFAULT true;

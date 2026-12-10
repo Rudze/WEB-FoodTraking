@@ -141,7 +141,8 @@ function onLogin(user) {
   document.body.classList.remove('is-guest', 'is-loading');
   renderUser();
   const page = location.hash.slice(1);
-  showPage(['journal', 'eau', 'recettes', 'reglages'].includes(page) ? page : 'journal');
+  showPage(['journal', 'eau', 'recettes', 'communaute', 'reglages'].includes(page) ? page : 'journal');
+  if (page === 'communaute') loadCommunity();
   loadDay();
   loadFavorites();
   loadRecipes();
@@ -278,6 +279,7 @@ function renderUser() {
 
   const form = $('[data-settings-form]');
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
+  ['share_food', 'share_water', 'share_recipes'].forEach((key) => { form[key].checked = Boolean(u[key]); });
 }
 
 // « 3 portions · » si l'entrée a une portion et un nombre rond de portions
@@ -1306,7 +1308,11 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = $('[data-settings-status]');
   try {
-    state.user = await api('/me', { method: 'PUT', body: Object.fromEntries(new FormData(event.target)) });
+    const form = event.target;
+    const body = Object.fromEntries(new FormData(form));
+    // Cases décochées : absentes du formulaire, on les envoie quand même à false
+    ['share_food', 'share_water', 'share_recipes'].forEach((key) => { body[key] = form[key].checked; });
+    state.user = await api('/me', { method: 'PUT', body });
     renderUser();
     renderFoods();
     renderWater();
@@ -1457,7 +1463,192 @@ $('[data-avatar-remove]').addEventListener('click', async () => {
 
 
 /* -------------------------------------------------
-   8. DÉMARRAGE : déjà connecté ?
+   8. COMMUNAUTÉ
+------------------------------------------------- */
+
+const community = { members: [], member: null, day: toDay(new Date()), recipes: [] };
+
+const memberAvatar = (m) => (m.avatar_version
+  ? `<img src="/api/users/${m.id}/avatar?v=${m.avatar_version}" alt="">`
+  : `<span class="member-initial">${esc(m.name.charAt(0).toUpperCase())}</span>`);
+
+function shareTags(m) {
+  const tag = (on, label) => `<span class="share-tag ${on ? 'on' : ''}"><ion-icon name="${on ? 'eye-outline' : 'lock-closed-outline'}"></ion-icon>${label}</span>`;
+  return tag(m.share_food, 'Journal') + tag(m.share_water, 'Eau') + tag(m.share_recipes, 'Recettes');
+}
+
+async function loadCommunity() {
+  $('[data-community-list]').hidden = false;
+  $('[data-member-view]').hidden = true;
+  try {
+    community.members = await api('/community');
+  } catch (err) { toast(err.message); return; }
+  $('[data-members]').innerHTML = community.members.length
+    ? community.members.map((m, i) => `
+      <li>
+        <button class="member-card" data-member="${i}">
+          <figure class="member-avatar">${memberAvatar(m)}</figure>
+          <span class="member-card-body">
+            <span class="h4 member-card-name">${esc(m.name)}</span>
+            <span class="member-shares">${shareTags(m)}</span>
+          </span>
+          <ion-icon name="chevron-forward" class="member-arrow"></ion-icon>
+        </button>
+      </li>`).join('')
+    : '<li class="empty">Personne d\'autre n\'a encore de compte.</li>';
+}
+
+$('[data-nav-link="communaute"]').addEventListener('click', loadCommunity);
+
+$('[data-members]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-member]');
+  if (btn) openMember(community.members[Number(btn.dataset.member)]);
+});
+
+$('[data-member-back]').addEventListener('click', loadCommunity);
+
+function openMember(m) {
+  community.member = m;
+  community.day = toDay(new Date());
+  $('[data-community-list]').hidden = true;
+  $('[data-member-view]').hidden = false;
+  $('[data-member-avatar]').innerHTML = memberAvatar(m);
+  $('[data-member-name]').textContent = m.name;
+  $('[data-member-shares]').innerHTML = shareTags(m);
+  showMemberTab('journal');
+  window.scrollTo(0, 0);
+}
+
+function showMemberTab(tab) {
+  $$('[data-member-tab]').forEach((b) => b.classList.toggle('active', b.dataset.memberTab === tab));
+  $$('[data-member-panel]').forEach((p) => { p.hidden = p.dataset.memberPanel !== tab; });
+  if (tab === 'journal') loadMemberDay(); else loadMemberRecipes();
+}
+
+$$('[data-member-tab]').forEach((b) => b.addEventListener('click', () => showMemberTab(b.dataset.memberTab)));
+
+const privateBox = (what) => `<p class="private-box"><ion-icon name="lock-closed-outline"></ion-icon> ${what} privé</p>`;
+
+async function loadMemberDay() {
+  const m = community.member;
+  const day = community.day;
+  $('[data-mday-label]').textContent = dayLabel(day);
+  const box = $('[data-member-day]');
+  if (!m.share_food && !m.share_water) { box.innerHTML = privateBox('Journal et eau'); return; }
+  let data;
+  try { data = await api(`/users/${m.id}/day?day=${day}`); } catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
+  if (community.member !== m || community.day !== day) return;
+
+  let html = '';
+  if (data.foods) {
+    const t = data.foods.reduce((sum, f) => {
+      const n = nutrition(f);
+      Object.keys(sum).forEach((k) => { sum[k] += n[k]; });
+      return sum;
+    }, { kcal: 0, proteins: 0, carbs: 0, fat: 0 });
+    html += `
+      <section class="summary card">
+        <div class="summary-main"><p class="summary-value">${round(t.kcal)} <small>kcal</small></p></div>
+        <ul class="macros">
+          <li class="macro macro-protein"><span>Protéines</span><strong>${grams(t.proteins)}</strong></li>
+          <li class="macro macro-carbs"><span>Glucides</span><strong>${grams(t.carbs)}</strong></li>
+          <li class="macro macro-fat"><span>Lipides</span><strong>${grams(t.fat)}</strong></li>
+        </ul>
+      </section>
+      <div class="meals">${MEALS.map((meal) => {
+        const items = data.foods.filter((f) => f.meal === meal.id);
+        if (!items.length) return '';
+        return `
+          <section class="meal card">
+            <header class="meal-head">
+              <div class="icon-box"><ion-icon name="${meal.icon}"></ion-icon></div>
+              <h3 class="h4">${meal.label}</h3>
+              <p class="meal-kcal">${round(items.reduce((s2, f) => s2 + nutrition(f).kcal, 0))} kcal</p>
+            </header>
+            <ul class="entry-list">${items.map((f) => `
+              <li class="entry">
+                ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
+                <div class="entry-info">
+                  <p class="entry-name">${esc(f.name)}</p>
+                  <p class="entry-meta">${f.brand ? `${esc(f.brand)} · ` : ''}${portionsText(f)}${grams(f.quantity_g)}</p>
+                </div>
+                <p class="entry-kcal">${round(nutrition(f).kcal)} kcal</p>
+              </li>`).join('')}
+            </ul>
+          </section>`;
+      }).join('') || '<p class="empty">Rien de noté ce jour-là.</p>'}</div>`;
+  } else {
+    html += privateBox('Journal');
+  }
+  if (data.water) {
+    const total = data.water.reduce((s2, w) => s2 + w.amount_ml, 0);
+    html += `<p class="member-water"><ion-icon name="water-outline"></ion-icon> Eau : <strong>${liters(total)}</strong></p>`;
+  } else {
+    html += privateBox('Eau');
+  }
+  box.innerHTML = html;
+}
+
+$('[data-mday-prev]').addEventListener('click', () => { community.day = shiftDay(community.day, -1); loadMemberDay(); });
+$('[data-mday-next]').addEventListener('click', () => { community.day = shiftDay(community.day, 1); loadMemberDay(); });
+$('[data-mday-today]').addEventListener('click', () => { community.day = toDay(new Date()); loadMemberDay(); });
+
+async function loadMemberRecipes() {
+  const m = community.member;
+  const list = $('[data-member-recipes]');
+  if (!m.share_recipes) { list.innerHTML = `<li>${privateBox('Recettes')}</li>`; return; }
+  try { community.recipes = await api(`/users/${m.id}/recipes`); } catch (err) { list.innerHTML = `<li class="empty">${esc(err.message)}</li>`; return; }
+  if (community.member !== m) return;
+  list.innerHTML = community.recipes.length
+    ? community.recipes.map((r, i) => `
+      <li>
+        <button class="recipe-card" data-member-recipe="${i}">
+          <figure class="recipe-card-img">${recipeImage(r)}</figure>
+          <span class="recipe-card-body">
+            <span class="h4 recipe-card-title">${esc(r.name)}</span>
+            <span class="entry-meta">${r.items.length} aliment(s) · ${round(sumKcal(r.items))} kcal</span>
+          </span>
+        </button>
+      </li>`).join('')
+    : '<li class="empty">Aucune recette.</li>';
+}
+
+const recipeView = $('[data-recipe-view]');
+let viewedRecipe = null;
+
+$('[data-member-recipes]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-member-recipe]');
+  if (!btn) return;
+  const r = community.recipes[Number(btn.dataset.memberRecipe)];
+  viewedRecipe = r;
+  $('[data-recipe-view-name]').textContent = r.name;
+  $('[data-recipe-view-img]').innerHTML = recipeImage(r);
+  $('[data-recipe-view-author]').textContent = `Recette de ${community.member.name}`;
+  $('[data-recipe-view-items]').innerHTML = r.items.map((i) => `
+    <li class="entry">
+      ${i.image_url ? `<img class="entry-img" src="${esc(i.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
+      <div class="entry-info">
+        <p class="entry-name">${esc(i.name)}</p>
+        <p class="entry-meta">${grams(i.quantity_g)}</p>
+      </div>
+      <p class="entry-kcal">${round(nutrition(i).kcal)} kcal</p>
+    </li>`).join('');
+  $('[data-recipe-view-total]').textContent = `Total : ${round(sumKcal(r.items))} kcal`;
+  recipeView.showModal();
+});
+
+$('[data-recipe-copy]').addEventListener('click', async () => {
+  try {
+    const copy = await api(`/recipes/${viewedRecipe.id}/copy`, { method: 'POST' });
+    recipeView.close();
+    toast(`« ${copy.name} » ajoutée à tes recettes`);
+    loadRecipes();
+  } catch (err) { toast(err.message); }
+});
+
+
+/* -------------------------------------------------
+   9. DÉMARRAGE : déjà connecté ?
 ------------------------------------------------- */
 
 api('/me').then(onLogin).catch(logoutLocal);

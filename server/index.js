@@ -48,6 +48,9 @@ function num(value, { min = 0, max = 100000, fallback } = {}) {
   return Math.min(max, Math.max(min, n));
 }
 
+// Case à cocher : true/false, "on", "true"… ; absent = valeur actuelle
+const bool = (v, current) => (v === undefined ? current : v === true || v === 'on' || v === 'true');
+
 const text = (v, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 async function hashPassword(password) {
@@ -84,7 +87,9 @@ async function openSession(res, userId) {
 }
 
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
-const USER_COLS = 'u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml, u.avatar_updated_at';
+const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
+  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes`;
+const RET_USER = 'id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water, share_recipes';
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -92,6 +97,8 @@ const publicUser = (u) => ({
   // Version de la photo (null = pas de photo) : sert à vider le cache du navigateur
   avatar_version: u.avatar_updated_at ? new Date(u.avatar_updated_at).getTime() : null,
   off_contrib: OFF_ENABLED,
+  // Communauté : ce que les autres comptes peuvent voir
+  share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes,
 });
 
 // Limite simple anti-force brute sur la connexion / l'inscription (par IP)
@@ -136,7 +143,7 @@ app.post('/api/auth/register', rateLimit, route(async (req, res) => {
 
   const { rows } = await query(
     `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO NOTHING RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+     ON CONFLICT (email) DO NOTHING RETURNING ${RET_USER}`,
     [email, name, await hashPassword(password)],
   );
   if (!rows[0]) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail');
@@ -167,14 +174,18 @@ app.get('/api/me', auth, (req, res) => res.json(publicUser(req.user)));
 app.put('/api/me', auth, route(async (req, res) => {
   const u = req.user;
   const { rows } = await query(
-    `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5
-     WHERE id = $1 RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+    `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5,
+       share_food = $6, share_water = $7, share_recipes = $8
+     WHERE id = $1 RETURNING ${RET_USER}`,
     [
       u.id,
       text(req.body.name, 60) || u.name,
       Math.round(num(req.body.kcal_goal, { min: 500, max: 10000, fallback: u.kcal_goal })),
       Math.round(num(req.body.water_goal_ml, { min: 100, max: 10000, fallback: u.water_goal_ml })),
       Math.round(num(req.body.water_step_ml, { min: 10, max: 5000, fallback: u.water_step_ml })),
+      bool(req.body.share_food, u.share_food),
+      bool(req.body.share_water, u.share_water),
+      bool(req.body.share_recipes, u.share_recipes),
     ],
   );
   res.json(publicUser(rows[0]));
@@ -187,7 +198,7 @@ app.put('/api/me/avatar', auth, express.raw({ type: ['image/jpeg', 'image/png', 
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
     const { rows } = await query(
       `UPDATE users SET avatar = $2, avatar_updated_at = now() WHERE id = $1
-       RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+       RETURNING ${RET_USER}`,
       [req.user.id, req.body],
     );
     res.json(publicUser(rows[0]));
@@ -196,7 +207,7 @@ app.put('/api/me/avatar', auth, express.raw({ type: ['image/jpeg', 'image/png', 
 app.delete('/api/me/avatar', auth, route(async (req, res) => {
   const { rows } = await query(
     `UPDATE users SET avatar = NULL, avatar_updated_at = NULL WHERE id = $1
-     RETURNING id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at`,
+     RETURNING ${RET_USER}`,
     [req.user.id],
   );
   res.json(publicUser(rows[0]));
@@ -750,7 +761,8 @@ app.delete('/api/recipes/:id/image', auth, route(async (req, res) => {
 
 app.get('/api/recipes/:id/image', auth, route(async (req, res) => {
   const { rows } = await query(
-    'SELECT image FROM recipes WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id],
+    `SELECT r.image FROM recipes r JOIN users u ON u.id = r.user_id
+     WHERE r.id = $1 AND (r.user_id = $2 OR u.share_recipes)`, [Number(req.params.id), req.user.id],
   );
   if (!rows[0]?.image) throw new HttpError(404, 'Pas de photo');
   const buf = rows[0].image;
@@ -760,7 +772,85 @@ app.get('/api/recipes/:id/image', auth, route(async (req, res) => {
 
 
 /* -------------------------------------------------
-   9. SITE + ERREURS
+   9. COMMUNAUTÉ : les autres comptes, selon ce qu'ils partagent
+------------------------------------------------- */
+
+async function loadMember(id) {
+  const { rows } = await query(
+    'SELECT id, name, avatar_updated_at, share_food, share_water, share_recipes FROM users WHERE id = $1', [id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable');
+  return rows[0];
+}
+
+const memberJson = (m) => ({
+  id: m.id,
+  name: m.name,
+  avatar_version: m.avatar_updated_at ? new Date(m.avatar_updated_at).getTime() : null,
+  share_food: m.share_food,
+  share_water: m.share_water,
+  share_recipes: m.share_recipes,
+  recipes: m.recipes === undefined ? undefined : Number(m.recipes),
+});
+
+app.get('/api/community', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.id, u.name, u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes,
+            (SELECT count(*) FROM recipes r WHERE r.user_id = u.id) AS recipes
+     FROM users u WHERE u.id <> $1 ORDER BY lower(u.name)`,
+    [req.user.id],
+  );
+  res.json(rows.map((m) => ({ ...memberJson(m), recipes: m.share_recipes ? Number(m.recipes) : null })));
+}));
+
+app.get('/api/users/:id/avatar', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT avatar FROM users WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]?.avatar) throw new HttpError(404, 'Pas de photo');
+  const buf = rows[0].avatar;
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
+}));
+
+// Journal + eau d'un jour : chaque partie est null si la personne ne la partage pas
+app.get('/api/users/:id/day', auth, route(async (req, res) => {
+  if (!isDay(req.query.day)) throw new HttpError(400, 'Jour invalide');
+  const m = await loadMember(Number(req.params.id));
+  const [foods, water] = await Promise.all([
+    m.share_food
+      ? query('SELECT * FROM food_entries WHERE user_id = $1 AND day = $2 ORDER BY created_at', [m.id, req.query.day])
+      : null,
+    m.share_water
+      ? query('SELECT amount_ml, created_at FROM water_entries WHERE user_id = $1 AND day = $2 ORDER BY created_at', [m.id, req.query.day])
+      : null,
+  ]);
+  res.json({ member: memberJson(m), foods: foods?.rows ?? null, water: water?.rows ?? null });
+}));
+
+app.get('/api/users/:id/recipes', auth, route(async (req, res) => {
+  const m = await loadMember(Number(req.params.id));
+  if (!m.share_recipes) throw new HttpError(403, 'Recettes privées');
+  res.json(await loadRecipes(m.id));
+}));
+
+// Copier la recette d'un autre compte dans les miennes (photo comprise)
+app.post('/api/recipes/:id/copy', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `SELECT r.id, r.user_id FROM recipes r JOIN users u ON u.id = r.user_id
+     WHERE r.id = $1 AND (r.user_id = $2 OR u.share_recipes)`, [Number(req.params.id), req.user.id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
+  const [src] = await loadRecipes(rows[0].user_id, rows[0].id);
+  const id = await saveRecipe(req.user.id, null, { name: src.name, items: src.items });
+  await query(
+    `UPDATE recipes SET image = s.image, image_updated_at = s.image_updated_at
+     FROM recipes s WHERE recipes.id = $1 AND s.id = $2`, [id, src.id],
+  );
+  res.status(201).json((await loadRecipes(req.user.id, id))[0]);
+}));
+
+
+/* -------------------------------------------------
+   10. SITE + ERREURS
 ------------------------------------------------- */
 
 app.get('/healthz', (_req, res) => res.send('ok'));
