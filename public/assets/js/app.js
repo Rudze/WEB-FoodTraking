@@ -282,6 +282,15 @@ function renderUser() {
   ['share_food', 'share_water', 'share_recipes'].forEach((key) => { form[key].checked = Boolean(u[key]); });
 }
 
+// Totaux d'un repas affichés dans son en-tête : calories + protéines
+function mealTotals(items) {
+  const t = items.reduce((sum, f) => {
+    const n = nutrition(f);
+    return { kcal: sum.kcal + n.kcal, proteins: sum.proteins + n.proteins };
+  }, { kcal: 0, proteins: 0 });
+  return `<p class="meal-kcal">${round(t.kcal)} kcal<span class="meal-prot">${grams(t.proteins)} prot.</span></p>`;
+}
+
 // « 3 portions · » si l'entrée a une portion et un nombre rond de portions
 function portionsText(f) {
   const ratio = f.serving_g ? f.quantity_g / f.serving_g : 0;
@@ -322,7 +331,6 @@ function renderFoods() {
 
   $('[data-meals]').innerHTML = MEALS.map((meal) => {
     const items = state.foods.filter((f) => f.meal === meal.id);
-    const kcal = items.reduce((s, f) => s + nutrition(f).kcal, 0);
     const rows = items.map((f) => `
       <li class="entry">
         ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
@@ -340,7 +348,7 @@ function renderFoods() {
         <header class="meal-head">
           <div class="icon-box"><ion-icon name="${meal.icon}"></ion-icon></div>
           <h3 class="h4">${meal.label}</h3>
-          <p class="meal-kcal">${round(kcal)} kcal</p>
+          ${mealTotals(items)}
         </header>
         ${rows ? `<ul class="entry-list">${rows}</ul>` : ''}
         <button class="add-btn" data-add-meal="${meal.id}"><ion-icon name="add"></ion-icon><span>Ajouter un aliment</span></button>
@@ -1626,7 +1634,7 @@ async function loadMemberDay() {
             <header class="meal-head">
               <div class="icon-box"><ion-icon name="${meal.icon}"></ion-icon></div>
               <h3 class="h4">${meal.label}</h3>
-              <p class="meal-kcal">${round(items.reduce((s2, f) => s2 + nutrition(f).kcal, 0))} kcal</p>
+              ${mealTotals(items)}
             </header>
             <ul class="entry-list">${items.map((f) => `
               <li class="entry">

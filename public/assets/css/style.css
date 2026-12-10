@@ -748,7 +748,8 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 }
 
 .meal-head .h4 { flex: 1; }
-.meal-kcal { color: var(--text-muted); font-size: var(--fs-7); }
+.meal-kcal { display: grid; justify-items: end; gap: 2px; color: var(--text-muted); font-size: var(--fs-7); text-align: right; }
+.meal-prot { color: var(--color-protein); font-size: var(--fs-8); white-space: nowrap; }
 
 .add-btn {
   display: flex;
