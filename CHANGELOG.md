@@ -1,3 +1,9 @@
+## [1.0.12](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.11...v1.0.12) (2026-12-10)
+
+### Bug Fixes
+
+* show proteins per meal next to calories ([fbd3b16](https://github.com/Rudze/WEB-FoodTraking/commit/fbd3b16148ba4586de13609bb64f03dedff1ddaa))
+
 ## [1.0.11](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.10...v1.0.11) (2026-12-10)
 
 ### Bug Fixes
