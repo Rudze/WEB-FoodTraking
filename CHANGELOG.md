@@ -1,3 +1,9 @@
+## [1.0.11](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.10...v1.0.11) (2026-12-10)
+
+### Bug Fixes
+
+* edit a food label to correct outdated Open Food Facts values ([9cf3c8c](https://github.com/Rudze/WEB-FoodTraking/commit/9cf3c8cba67dd08d8dc7688fdea82862a14b81f8))
+
 ## [1.0.10](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.9...v1.0.10) (2026-12-10)
 
 ### Bug Fixes
