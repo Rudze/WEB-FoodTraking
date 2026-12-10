@@ -1,3 +1,9 @@
+## [1.0.8](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.7...v1.0.8) (2026-12-10)
+
+### Bug Fixes
+
+* reliable barcode scanner (camera opened on tap, photo fallback) ([4f13740](https://github.com/Rudze/WEB-FoodTraking/commit/4f137401769da1338f0c9b8725fa40871913cf99))
+
 ## [1.0.7](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.6...v1.0.7) (2026-12-09)
 
 ### Bug Fixes
