@@ -833,6 +833,34 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Ajout rapide */
+.quick-tag { background: var(--color-water); }
+.quick-hint { margin: 15px 0; }
+
+/* Clé API */
+.api-key-box {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.api-key-status { font-size: var(--fs-7); }
+.api-key-status code, .api-key-box code { display: inline; word-break: break-all; }
+.api-key-new code {
+  display: block;
+  padding: 12px;
+  color: var(--text-strong);
+  font-size: var(--fs-7);
+  background: var(--bg-page);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-small);
+  user-select: all;
+}
+.api-key-box .chip { display: inline-flex; align-items: center; gap: 6px; }
+
 /* --- Communauté --- */
 .member-grid { display: grid; gap: 12px; margin-top: 10px; }
 

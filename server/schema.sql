@@ -123,3 +123,13 @@ ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS from_off BOOLEAN NOT NULL DEFA
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS image_url TEXT;
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE custom_foods ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+
+-- Clé API personnelle (lecture seule des totaux) : seule l'empreinte SHA-256 est gardée
+ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key_prefix TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key_created_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key_used_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS users_api_key_hash ON users (api_key_hash);
+
+-- Ajout rapide : un nom + des totaux (kcal, macros) saisis à la main, sans fiche d'aliment
+ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS is_quick BOOLEAN NOT NULL DEFAULT false;

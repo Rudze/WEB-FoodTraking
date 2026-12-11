@@ -88,8 +88,9 @@ async function openSession(res, userId) {
 
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
-  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes`;
-const RET_USER = 'id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water, share_recipes';
+  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at`;
+const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -99,6 +100,10 @@ const publicUser = (u) => ({
   off_contrib: OFF_ENABLED,
   // Communauté : ce que les autres comptes peuvent voir
   share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes,
+  // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
+  api_key: u.api_key_prefix
+    ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
+    : null,
 });
 
 // Limite simple anti-force brute sur la connexion / l'inscription (par IP)
@@ -279,8 +284,31 @@ function checkDayMeal(b) {
   if (!MEALS.includes(b.meal)) throw new HttpError(400, 'Repas invalide');
 }
 
+// Ajout rapide : nom + totaux saisis à la main (ex. repas au resto estimé par une IA).
+// Stocké comme 100 g « valant » ces totaux, avec is_quick = true.
+function quickValues(b) {
+  const name = text(b.name, 200);
+  if (!name) throw new HttpError(400, 'Nom requis');
+  return {
+    name,
+    kcal: num(b.kcal, { max: 20000 }),
+    proteins: num(b.proteins, { fallback: 0, max: 2000 }),
+    carbs: num(b.carbs, { fallback: 0, max: 2000 }),
+    fat: num(b.fat, { fallback: 0, max: 2000 }),
+  };
+}
+
 app.post('/api/foods', auth, route(async (req, res) => {
   checkDayMeal(req.body);
+  if (req.body.quick) {
+    const q = quickValues(req.body);
+    const { rows } = await query(
+      `INSERT INTO food_entries (user_id, day, meal, name, quantity_g, kcal_100g, proteins_100g, carbs_100g, fat_100g, is_quick)
+       VALUES ($1, $2, $3, $4, 100, $5, $6, $7, $8, true) RETURNING *`,
+      [req.user.id, req.body.day, req.body.meal, q.name, q.kcal, q.proteins, q.carbs, q.fat],
+    );
+    return res.status(201).json(rows[0]);
+  }
   res.status(201).json(await insertFood({ query }, req.user.id, req.body.day, req.body.meal, req.body));
 }));
 
@@ -307,6 +335,16 @@ app.post('/api/foods/batch', auth, route(async (req, res) => {
 }));
 
 app.patch('/api/foods/:id', auth, route(async (req, res) => {
+  if (req.body.quick) {
+    const q = quickValues(req.body);
+    const { rows } = await query(
+      `UPDATE food_entries SET name = $3, kcal_100g = $4, proteins_100g = $5, carbs_100g = $6, fat_100g = $7
+       WHERE id = $1 AND user_id = $2 AND is_quick RETURNING *`,
+      [Number(req.params.id), req.user.id, q.name, q.kcal, q.proteins, q.carbs, q.fat],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
+    return res.json(rows[0]);
+  }
   const meal = MEALS.includes(req.body.meal) ? req.body.meal : null;
   const quantity = req.body.quantity_g !== undefined ? num(req.body.quantity_g, { min: 0.1, max: 10000 }) : null;
   const { rows } = await query(
@@ -837,6 +875,146 @@ app.get('/api/recipes/:id/image', auth, route(async (req, res) => {
   const buf = rows[0].image;
   const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
   res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
+}));
+
+
+/* -------------------------------------------------
+   8 bis. CLÉ API PERSONNELLE + API v1 (lecture seule des totaux)
+------------------------------------------------- */
+
+const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
+
+// Crée (ou remplace) la clé : elle n'est renvoyée qu'une fois, seule son empreinte est gardée
+app.post('/api/me/api-key', auth, route(async (req, res) => {
+  const key = `ft_${crypto.randomBytes(24).toString('base64url')}`;
+  const { rows } = await query(
+    `UPDATE users SET api_key_hash = $2, api_key_prefix = $3, api_key_created_at = now(), api_key_used_at = NULL
+     WHERE id = $1 RETURNING ${RET_USER}`,
+    [req.user.id, sha256(key), `${key.slice(0, 9)}…`],
+  );
+  res.status(201).json({ key, user: publicUser(rows[0]) });
+}));
+
+app.delete('/api/me/api-key', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `UPDATE users SET api_key_hash = NULL, api_key_prefix = NULL, api_key_created_at = NULL, api_key_used_at = NULL
+     WHERE id = $1 RETURNING ${RET_USER}`,
+    [req.user.id],
+  );
+  res.json(publicUser(rows[0]));
+}));
+
+// CORS ouvert : l'API v1 s'utilise avec la clé, jamais avec le cookie du site
+app.use('/api/v1', (req, res, next) => {
+  res.set({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Authorization, X-API-Key',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  });
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+const apiHits = new Map();
+const apiKeyAuth = route(async (req, _res, next) => {
+  const header = req.get('authorization') || '';
+  const key = req.get('x-api-key') || (header.startsWith('Bearer ') ? header.slice(7).trim() : '') || '';
+  if (!key.startsWith('ft_')) throw new HttpError(401, 'Clé API manquante (en-tête Authorization: Bearer ft_…)');
+  const hash = sha256(key);
+  // 120 requêtes par minute et par clé
+  const now = Date.now();
+  const hit = apiHits.get(hash) || { count: 0, reset: now + 60000 };
+  if (now > hit.reset) { hit.count = 0; hit.reset = now + 60000; }
+  hit.count += 1;
+  apiHits.set(hash, hit);
+  if (hit.count > 120) throw new HttpError(429, 'Trop de requêtes, réessaie dans une minute');
+  const { rows } = await query(
+    `UPDATE users SET api_key_used_at = now() WHERE api_key_hash = $1
+     RETURNING id, name, kcal_goal, water_goal_ml`, [hash],
+  );
+  if (!rows[0]) throw new HttpError(401, 'Clé API invalide ou révoquée');
+  req.apiUser = rows[0];
+  next();
+});
+
+// Jour courant à Paris (le serveur peut être en UTC)
+const todayParis = () => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+const r1 = (n) => Math.round(Number(n) * 10) / 10;
+
+app.get('/api/v1/day', apiKeyAuth, route(async (req, res) => {
+  const day = req.query.date || todayParis();
+  if (!isDay(day)) throw new HttpError(400, 'Date invalide (format AAAA-MM-JJ)');
+  const u = req.apiUser;
+  const [foods, water] = await Promise.all([
+    query('SELECT * FROM food_entries WHERE user_id = $1 AND day = $2 ORDER BY created_at', [u.id, day]),
+    query('SELECT COALESCE(SUM(amount_ml), 0) AS ml FROM water_entries WHERE user_id = $1 AND day = $2', [u.id, day]),
+  ]);
+  const values = (f) => {
+    const k = f.quantity_g / 100;
+    return { kcal: f.kcal_100g * k, proteins_g: f.proteins_100g * k, carbs_g: f.carbs_100g * k, fat_g: f.fat_100g * k };
+  };
+  const sum = (list) => list.reduce((t, f) => {
+    const v = values(f);
+    Object.keys(t).forEach((key) => { t[key] += v[key]; });
+    return t;
+  }, { kcal: 0, proteins_g: 0, carbs_g: 0, fat_g: 0 });
+  const rounded = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, k === 'kcal' ? Math.round(v) : r1(v)]));
+
+  res.json({
+    date: day,
+    user: u.name,
+    goals: { kcal: u.kcal_goal, water_ml: u.water_goal_ml },
+    totals: { ...rounded(sum(foods.rows)), water_ml: Number(water.rows[0].ml) },
+    meals: Object.fromEntries(MEALS.map((m) => {
+      const list = foods.rows.filter((f) => f.meal === m);
+      return [m, { ...rounded(sum(list)), items: list.length }];
+    })),
+    entries: foods.rows.map((f) => ({
+      meal: f.meal,
+      name: f.name,
+      brand: f.brand,
+      quantity_g: f.is_quick ? null : r1(f.quantity_g),
+      quick: f.is_quick,
+      ...rounded(values(f)),
+    })),
+  });
+}));
+
+app.get('/api/v1/days', apiKeyAuth, route(async (req, res) => {
+  const to = req.query.to || todayParis();
+  const from = req.query.from || to;
+  if (!isDay(from) || !isDay(to)) throw new HttpError(400, 'Dates invalides (format AAAA-MM-JJ)');
+  if (from > to) throw new HttpError(400, '« from » doit être avant « to »');
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, '366 jours maximum');
+  const { rows } = await query(
+    `SELECT d::date AS day,
+            COALESCE(f.kcal, 0) AS kcal, COALESCE(f.p, 0) AS p, COALESCE(f.c, 0) AS c, COALESCE(f.l, 0) AS l,
+            COALESCE(w.ml, 0) AS ml
+     FROM generate_series($2::date, $3::date, interval '1 day') d
+     LEFT JOIN (
+       SELECT day, SUM(quantity_g * kcal_100g / 100) AS kcal, SUM(quantity_g * proteins_100g / 100) AS p,
+              SUM(quantity_g * carbs_100g / 100) AS c, SUM(quantity_g * fat_100g / 100) AS l
+       FROM food_entries WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day
+     ) f ON f.day = d::date
+     LEFT JOIN (
+       SELECT day, SUM(amount_ml) AS ml FROM water_entries WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day
+     ) w ON w.day = d::date
+     ORDER BY d`,
+    [req.apiUser.id, from, to],
+  );
+  res.json({
+    from,
+    to,
+    goals: { kcal: req.apiUser.kcal_goal, water_ml: req.apiUser.water_goal_ml },
+    days: rows.map((r) => ({
+      date: r.day,
+      kcal: Math.round(r.kcal),
+      proteins_g: r1(r.p),
+      carbs_g: r1(r.c),
+      fat_g: r1(r.l),
+      water_ml: Number(r.ml),
+    })),
+  });
 }));
 
 

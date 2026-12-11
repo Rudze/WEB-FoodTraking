@@ -385,6 +385,23 @@
 
         </form>
 
+        <!-- Clé API : lire ses totaux depuis un autre outil (widget, raccourci, tableur…) -->
+        <h3 class="h3 section-title">Clé API</h3>
+        <p class="scan-status">Permet à un autre outil (widget, raccourci iPhone, tableur…) de lire tes totaux par jour : calories, protéines, glucides, lipides et eau. Lecture seule : la clé ne peut rien modifier.</p>
+        <div class="api-key-box">
+          <p class="api-key-status" data-api-key-status>Aucune clé.</p>
+          <div class="api-key-new" data-api-key-new hidden>
+            <code data-api-key-value></code>
+            <p class="scan-status">Copie-la maintenant : pour ta sécurité, elle ne sera plus affichée.</p>
+          </div>
+          <div class="photo-buttons">
+            <button type="button" class="chip" data-api-key-copy hidden><ion-icon name="copy-outline"></ion-icon> Copier</button>
+            <button type="button" class="chip" data-api-key-generate><ion-icon name="key-outline"></ion-icon> <span>Générer une clé</span></button>
+            <button type="button" class="chip link-danger" data-api-key-revoke hidden>Révoquer</button>
+          </div>
+          <p class="scan-status">Exemple : <code>curl -H "Authorization: Bearer ft_…" <span data-api-base></span>/api/v1/day</code></p>
+        </div>
+
       </article>
 
     </div>
@@ -477,9 +494,45 @@
       <p class="food-status" data-food-status></p>
       <ul class="result-list" data-results></ul>
 
+      <button type="button" class="add-btn" data-quick-open>
+        <ion-icon name="flash-outline"></ion-icon><span>Ajout rapide : calories et macros</span>
+      </button>
       <button type="button" class="add-btn" data-create-open>
         <ion-icon name="create-outline"></ion-icon><span>Aliment introuvable ? Le créer</span>
       </button>
+    </div>
+
+    <!-- Étape « ajout rapide » : un nom + des totaux, rien dans la base d'aliments ni sur Open Food Facts -->
+    <div class="food-step" data-step="quick" hidden>
+      <p class="food-status">Pour un repas pris dehors (valeurs estimées, par une IA par exemple). Il s'ajoute seulement à ton journal : rien n'est enregistré dans la base d'aliments ni envoyé à Open Food Facts.</p>
+      <form class="form" data-quick-form>
+        <label class="field"><span>Nom *</span>
+          <input type="text" name="name" class="form-input" required maxlength="200" placeholder="Ex. Burger frites au resto">
+        </label>
+        <p class="scan-status quick-hint">Totaux pour ce que tu as mangé (pas pour 100 g).</p>
+        <div class="input-wrapper nutri-grid">
+          <label class="field"><span>Calories (kcal) *</span>
+            <input type="text" inputmode="decimal" autocomplete="off" name="kcal" class="form-input" required>
+          </label>
+          <label class="field"><span>Protéines (g)</span>
+            <input type="text" inputmode="decimal" autocomplete="off" name="proteins" class="form-input">
+          </label>
+          <label class="field"><span>Glucides (g)</span>
+            <input type="text" inputmode="decimal" autocomplete="off" name="carbs" class="form-input">
+          </label>
+          <label class="field"><span>Lipides (g)</span>
+            <input type="text" inputmode="decimal" autocomplete="off" name="fat" class="form-input">
+          </label>
+        </div>
+        <p class="form-error" data-quick-error role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="link-btn" data-back="search" data-quick-back>← Retour</button>
+          <button class="form-btn" type="submit">
+            <ion-icon name="flash-outline"></ion-icon>
+            <span data-quick-submit>Ajouter au repas</span>
+          </button>
+        </div>
+      </form>
     </div>
 
     <!-- Étape « créer » : fiche complète, comme sur Open Food Facts -->

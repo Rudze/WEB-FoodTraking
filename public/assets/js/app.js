@@ -280,6 +280,16 @@ function renderUser() {
   const form = $('[data-settings-form]');
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
   ['share_food', 'share_water', 'share_recipes'].forEach((key) => { form[key].checked = Boolean(u[key]); });
+  renderApiKey();
+}
+
+// Sous-titre d'une entrée : marque · portions · grammes, ou « Ajout rapide » avec ses macros
+function entryMeta(f) {
+  if (f.is_quick) {
+    const n = nutrition(f);
+    return `<span class="tag quick-tag">Ajout rapide</span> P ${grams(n.proteins)} · G ${grams(n.carbs)} · L ${grams(n.fat)}`;
+  }
+  return `${f.brand ? `${esc(f.brand)} · ` : ''}${portionsText(f)}${grams(f.quantity_g)}`;
 }
 
 // Totaux d'un repas affichés dans son en-tête : calories + protéines
@@ -333,10 +343,10 @@ function renderFoods() {
     const items = state.foods.filter((f) => f.meal === meal.id);
     const rows = items.map((f) => `
       <li class="entry">
-        ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
+        ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : `<span class="entry-img"><ion-icon name="${f.is_quick ? 'flash-outline' : 'fast-food-outline'}"></ion-icon></span>`}
         <div class="entry-info">
           <p class="entry-name">${esc(f.name)}</p>
-          <p class="entry-meta">${f.brand ? `${esc(f.brand)} · ` : ''}${portionsText(f)}${grams(f.quantity_g)}</p>
+          <p class="entry-meta">${entryMeta(f)}</p>
         </div>
         <p class="entry-kcal">${round(nutrition(f).kcal)} kcal</p>
         <button class="icon-btn icon-btn-sm" data-food-edit="${f.id}" aria-label="Modifier la quantité"><ion-icon name="create-outline"></ion-icon></button>
@@ -372,7 +382,10 @@ $('[data-meals]').addEventListener('click', async (event) => {
     renderFoods();
   }
 
-  if (edit) openEntryEditor(state.foods.find((f) => f.id === Number(edit.dataset.foodEdit)));
+  if (edit) {
+    const item = state.foods.find((f) => f.id === Number(edit.dataset.foodEdit));
+    if (item.is_quick) openQuickEditor(item); else openEntryEditor(item);
+  }
 });
 
 
@@ -412,6 +425,7 @@ function openFoodModal(mealId, pick = null) {
   $('[data-add-label]').textContent = pick === 'recipe' ? 'Ajouter à la recette' : 'Ajouter';
   // Pas de recette dans une recette
   $('[data-tab="recipes"]').hidden = pick === 'recipe';
+  $('[data-quick-open]').hidden = pick === 'recipe';   // l'ajout rapide va au journal, pas dans une recette
   showStep('search');
   searchInput.value = '';
   results.innerHTML = '';
@@ -807,6 +821,69 @@ $('[data-add-form]').addEventListener('submit', async (event) => {
     foodModal.close();
     toast(`${p.name} ajouté`);
   } catch (err) { toast(err.message); }
+});
+
+
+/* --- Ajout rapide : nom + totaux, seulement dans le journal --- */
+
+const quickForm = $('[data-quick-form]');
+
+function openQuick(entry = null) {
+  quickForm.reset();
+  $('[data-quick-error]').textContent = '';
+  if (entry) {
+    const n = nutrition(entry);
+    quickForm.name.value = entry.name;
+    quickForm.kcal.value = fmtNum(Math.round(n.kcal));
+    quickForm.proteins.value = fmtNum(n.proteins);
+    quickForm.carbs.value = fmtNum(n.carbs);
+    quickForm.fat.value = fmtNum(n.fat);
+  } else {
+    const q = searchInput.value.trim();
+    if (q && !/^\d+$/.test(q)) quickForm.name.value = q;
+  }
+  $('[data-quick-submit]').textContent = entry ? 'Enregistrer' : 'Ajouter au repas';
+  $('[data-quick-back]').hidden = Boolean(entry);
+  stopScanner();
+  showStep('quick');
+  quickForm.name.focus();
+}
+
+$('[data-quick-open]').addEventListener('click', () => openQuick());
+
+function openQuickEditor(item) {
+  state.editEntry = item;
+  state.pick = null;
+  $('[data-food-title]').textContent = 'Modifier l\'ajout rapide';
+  foodModal.showModal();
+  openQuick(item);
+}
+
+quickForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(quickForm));
+  const body = { quick: true, name: data.name.trim() };
+  for (const key of ['kcal', 'proteins', 'carbs', 'fat']) {
+    const raw = String(data[key] ?? '').trim();
+    const value = raw === '' ? 0 : parseNum(raw);
+    if (!Number.isFinite(value) || value < 0) { $('[data-quick-error]').textContent = 'Valeur invalide'; return; }
+    body[key] = value;
+  }
+  try {
+    if (state.editEntry) {
+      Object.assign(state.editEntry, await api(`/foods/${state.editEntry.id}`, { method: 'PATCH', body }));
+      renderFoods();
+      foodModal.close();
+      toast('Ajout rapide modifié');
+      return;
+    }
+    const entry = await api('/foods', { method: 'POST', body: { ...body, day: state.day, meal: state.meal } });
+    if (entry.day === state.day) { state.foods.push(entry); renderFoods(); }
+    foodModal.close();
+    toast(`${entry.name} ajouté`);
+  } catch (err) {
+    $('[data-quick-error]').textContent = err.message;
+  }
 });
 
 
@@ -1395,6 +1472,48 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
 });
 
 
+/* --- Clé API (Réglages) --- */
+
+function renderApiKey(newKey = null) {
+  const k = state.user.api_key;
+  const fmt = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  $('[data-api-key-status]').innerHTML = k
+    ? `Clé active <code>${esc(k.prefix)}</code> · créée le ${fmt(k.created_at)}${k.used_at ? ` · dernière utilisation le ${fmt(k.used_at)}` : ' · jamais utilisée'}`
+    : 'Aucune clé.';
+  $('[data-api-key-new]').hidden = !newKey;
+  $('[data-api-key-copy]').hidden = !newKey;
+  $('[data-api-key-value]').textContent = newKey || '';
+  $('[data-api-key-revoke]').hidden = !k;
+  $('[data-api-key-generate] span').textContent = k ? 'Nouvelle clé' : 'Générer une clé';
+  $('[data-api-base]').textContent = location.origin;
+}
+
+$('[data-api-key-generate]').addEventListener('click', async () => {
+  if (state.user.api_key && !confirm('Créer une nouvelle clé ? L\'ancienne cessera de fonctionner.')) return;
+  try {
+    const { key, user } = await api('/me/api-key', { method: 'POST' });
+    state.user = user;
+    renderApiKey(key);
+  } catch (err) { toast(err.message); }
+});
+
+$('[data-api-key-copy]').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('[data-api-key-value]').textContent);
+    toast('Clé copiée');
+  } catch { toast('Copie impossible : sélectionne la clé à la main'); }
+});
+
+$('[data-api-key-revoke]').addEventListener('click', async () => {
+  if (!confirm('Révoquer la clé ? Les outils qui l\'utilisent ne pourront plus lire tes données.')) return;
+  try {
+    state.user = await api('/me/api-key', { method: 'DELETE' });
+    renderApiKey();
+    toast('Clé révoquée');
+  } catch (err) { toast(err.message); }
+});
+
+
 /* --- Recadrage de photo (Cropper.js chargé à la demande) --- */
 
 const cropModal = $('[data-crop-modal]');
@@ -1641,7 +1760,7 @@ async function loadMemberDay() {
                 ${f.image_url ? `<img class="entry-img" src="${esc(f.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
                 <div class="entry-info">
                   <p class="entry-name">${esc(f.name)}</p>
-                  <p class="entry-meta">${f.brand ? `${esc(f.brand)} · ` : ''}${portionsText(f)}${grams(f.quantity_g)}</p>
+                  <p class="entry-meta">${entryMeta(f)}</p>
                 </div>
                 <p class="entry-kcal">${round(nutrition(f).kcal)} kcal</p>
               </li>`).join('')}

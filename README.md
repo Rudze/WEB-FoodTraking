@@ -44,6 +44,8 @@ It is a plain **HTML / CSS / JavaScript** front-end (same layout as my other sit
 * ✅ **Custom foods** with a full label (photo with cropping, nutrients, ingredients), optionally **sent to Open Food Facts**
 * ✅ **Edit a food label**: fix outdated Open Food Facts values (or a custom food); the corrected label replaces the Open Food Facts one for every account (search, scan, favorites), past meals keep their values
 * ✅ **Favorites** and **Recipes** (photo + foods): add a whole recipe to a meal in one click, or adjust quantities first
+* ✅ **Quick add**: a name and totals (kcal, macros) for meals eaten out, kept only in the journal
+* ✅ **Personal API key** (read-only) to fetch daily calories, macros and water from other tools
 * ✅ **Water tracking**: one tap on **+** adds your bottle size (default 1 L)
 * ✅ **Responsive**: works on desktop and phone
 
