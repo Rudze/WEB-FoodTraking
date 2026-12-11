@@ -406,9 +406,13 @@
             <label class="field"><span>Prénom</span>
               <input type="text" name="name" class="form-input" required maxlength="60">
             </label>
-            <label class="field"><span>Objectif calories (kcal / jour)</span>
-              <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" name="kcal_goal" class="form-input" min="500" max="10000" step="50" required>
-            </label>
+            <div class="field"><span>Objectif calories (kcal / jour)</span>
+              <div class="input-scan">
+                <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" name="kcal_goal" class="form-input" required aria-label="Objectif calories par jour">
+                <button type="button" class="icon-btn" data-kcal-calc-open aria-label="Calculer mon objectif" title="Calculer mon objectif"><ion-icon name="calculator-outline"></ion-icon></button>
+              </div>
+              <button type="button" class="link-btn calc-link" data-kcal-calc-open>Je ne sais pas : calculer mon objectif</button>
+            </div>
           </div>
 
           <h3 class="h3 section-title">Eau</h3>
@@ -871,6 +875,73 @@
         <span>Valider</span>
       </button>
     </div>
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : CALCULER SON OBJECTIF DE CALORIES
+    Formule de Mifflin-St Jeor (métabolisme de base) × niveau d'activité, puis ajusté selon le but.
+  -->
+  <dialog class="modal calc-modal" data-kcal-calc>
+    <header class="modal-head">
+      <h3 class="h3">Calculer mon objectif</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+
+    <form class="form" data-calc-form>
+      <div class="per-switch calc-sex" role="radiogroup" aria-label="Sexe">
+        <label><input type="radio" name="sex" value="m" checked><span>Homme</span></label>
+        <label><input type="radio" name="sex" value="f"><span>Femme</span></label>
+      </div>
+
+      <div class="input-wrapper calc-grid">
+        <label class="field"><span>Âge (ans)</span>
+          <input type="text" inputmode="numeric" autocomplete="off" name="age" class="form-input" required>
+        </label>
+        <label class="field"><span>Poids (kg)</span>
+          <input type="text" inputmode="decimal" autocomplete="off" name="weight" class="form-input" required>
+        </label>
+        <label class="field"><span>Taille (cm)</span>
+          <input type="text" inputmode="numeric" autocomplete="off" name="height" class="form-input" required>
+        </label>
+      </div>
+
+      <label class="field"><span>Activité au quotidien</span>
+        <select name="activity" class="form-input">
+          <option value="1.2">Sédentaire : bureau, peu ou pas de sport</option>
+          <option value="1.375">Légèrement actif : sport 1 à 3 fois par semaine</option>
+          <option value="1.55" selected>Actif : sport 3 à 5 fois par semaine</option>
+          <option value="1.725">Très actif : sport 6 à 7 fois par semaine</option>
+          <option value="1.9">Extrêmement actif : travail physique + sport intense</option>
+        </select>
+      </label>
+
+      <div class="per-switch calc-goal" role="radiogroup" aria-label="Objectif">
+        <label><input type="radio" name="goal" value="-500"><span>Perdre du poids</span></label>
+        <label><input type="radio" name="goal" value="0" checked><span>Maintenir</span></label>
+        <label><input type="radio" name="goal" value="300"><span>Prendre du muscle</span></label>
+      </div>
+
+      <div class="calc-result" data-calc-result hidden>
+        <p class="calc-total"><strong data-calc-total>—</strong> kcal / jour</p>
+        <ul class="calc-lines">
+          <li><span>Métabolisme de base</span><strong data-calc-bmr>—</strong></li>
+          <li><span>Besoins avec ton activité</span><strong data-calc-tdee>—</strong></li>
+          <li><span>Ajustement pour ton but</span><strong data-calc-adjust>—</strong></li>
+        </ul>
+        <p class="scan-status" data-calc-note></p>
+      </div>
+
+      <p class="scan-status calc-disclaimer">Estimation avec la formule de Mifflin-St Jeor, la plus utilisée aujourd'hui. Ce n'est pas un avis médical : ajuste selon l'évolution de ton poids sur quelques semaines.</p>
+
+      <div class="form-actions">
+        <button type="button" class="link-btn" data-close>Annuler</button>
+        <button class="form-btn" type="submit" data-calc-apply disabled>
+          <ion-icon name="checkmark"></ion-icon>
+          <span>Utiliser cet objectif</span>
+        </button>
+      </div>
+    </form>
   </dialog>
 
 

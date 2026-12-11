@@ -836,6 +836,37 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Calculateur d'objectif de calories */
+.calc-link { margin-top: 8px; font-size: var(--fs-8); justify-self: start; }
+.calc-modal { width: min(520px, calc(100% - 24px)); overflow-y: auto; }
+.calc-sex, .calc-goal { display: inline-grid; margin-bottom: 18px; }
+.calc-goal { margin: 18px 0 6px; }
+.calc-grid { grid-template-columns: repeat(3, 1fr) !important; gap: 12px !important; margin-bottom: 18px !important; }
+select.form-input {
+  display: block;
+  width: 100%;
+  appearance: none;
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--bg-box-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23aaa' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center;
+  padding-right: 40px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.calc-result {
+  margin-top: 18px;
+  padding: 16px;
+  background: var(--bg-box-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.calc-total { color: var(--text-muted); font-size: var(--fs-7); margin-bottom: 10px; }
+.calc-total strong { color: var(--text-strong); font-size: 32px; font-weight: 600; margin-right: 4px; }
+.calc-lines { display: grid; gap: 6px; margin-bottom: 8px; font-size: var(--fs-8); }
+.calc-lines li { display: flex; justify-content: space-between; color: var(--text-muted); }
+.calc-lines strong { color: var(--text-strong); font-weight: 500; }
+.calc-disclaimer { margin-top: 14px; }
+
 /* --- Statistiques --- */
 .stats-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; }
 .stats-filters .chip.active { color: var(--bg-page); background: var(--accent); border-color: var(--accent); font-weight: 500; }

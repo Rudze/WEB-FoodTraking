@@ -1475,6 +1475,69 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
 });
 
 
+/* --- Calculer son objectif de calories (Réglages) ---
+   Mifflin-St Jeor : 10 × poids + 6,25 × taille − 5 × âge + 5 (homme) ou − 161 (femme),
+   × niveau d'activité, puis −500 kcal pour perdre ou +300 kcal pour prendre du muscle. */
+
+const calcModal = $('[data-kcal-calc]');
+const calcForm = $('[data-calc-form]');
+const CALC_STORE = 'ft-calc';   // valeurs gardées sur cet appareil seulement
+
+function calcKcal() {
+  const d = Object.fromEntries(new FormData(calcForm));
+  const age = parseNum(d.age);
+  const weight = parseNum(d.weight);
+  const height = parseNum(d.height);
+  const ok = age >= 12 && age <= 100 && weight >= 30 && weight <= 300 && height >= 120 && height <= 230;
+  $('[data-calc-result]').hidden = !ok;
+  $('[data-calc-apply]').disabled = !ok;
+  if (!ok) return null;
+  const bmr = 10 * weight + 6.25 * height - 5 * age + (d.sex === 'f' ? -161 : 5);
+  const tdee = bmr * Number(d.activity);
+  const adjust = Number(d.goal);
+  // Plancher de sécurité : on ne descend pas sous 1 200 (femme) / 1 500 (homme) kcal
+  const floor = d.sex === 'f' ? 1200 : 1500;
+  const total = Math.max(floor, Math.round((tdee + adjust) / 10) * 10);
+  $('[data-calc-total]').textContent = nf(total);
+  $('[data-calc-bmr]').textContent = `${nf(bmr)} kcal`;
+  $('[data-calc-tdee]').textContent = `${nf(tdee)} kcal`;
+  $('[data-calc-adjust]').textContent = adjust ? `${adjust > 0 ? '+' : '−'}${nf(Math.abs(adjust))} kcal` : 'aucun';
+  $('[data-calc-note]').textContent = total === floor && tdee + adjust < floor
+    ? `Ramené à ${nf(floor)} kcal : descendre plus bas n'est pas conseillé sans suivi médical.`
+    : adjust < 0 ? 'Environ −0,5 kg par semaine.' : adjust > 0 ? 'Léger surplus pour limiter la prise de gras.' : '';
+  localStorage.setItem(CALC_STORE, JSON.stringify(d));
+  return total;
+}
+
+$$('[data-kcal-calc-open]').forEach((btn) => btn.addEventListener('click', () => {
+  calcForm.reset();
+  try {
+    const saved = JSON.parse(localStorage.getItem(CALC_STORE) || '{}');
+    Object.entries(saved).forEach(([key, value]) => {
+      const field = calcForm.elements[key];
+      if (!field) return;
+      if (field instanceof RadioNodeList) { const r = [...field].find((el) => el.value === value); if (r) r.checked = true; } else field.value = value;
+    });
+  } catch { /* rien de sauvegardé */ }
+  calcKcal();
+  calcModal.showModal();
+}));
+
+calcForm.addEventListener('input', calcKcal);
+calcForm.addEventListener('change', calcKcal);
+
+calcForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const total = calcKcal();
+  if (!total) return;
+  const settings = $('[data-settings-form]');
+  settings.kcal_goal.value = total;
+  calcModal.close();
+  settings.requestSubmit();   // enregistre tout de suite
+  toast(`Objectif réglé sur ${nf(total)} kcal / jour`);
+});
+
+
 /* --- Clé API (Réglages) --- */
 
 function renderApiKey(newKey = null) {
