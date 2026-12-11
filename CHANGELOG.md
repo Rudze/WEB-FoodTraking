@@ -1,3 +1,9 @@
+## [1.0.15](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.14...v1.0.15) (2026-12-11)
+
+### Bug Fixes
+
+* calorie goal calculator in settings ([b4ece15](https://github.com/Rudze/WEB-FoodTraking/commit/b4ece153279d9dfdb0f43ee1dd74430b5f6975f4))
+
 ## [1.0.14](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.13...v1.0.14) (2026-12-11)
 
 ### Bug Fixes
