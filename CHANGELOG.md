@@ -1,3 +1,9 @@
+## [1.0.14](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.13...v1.0.14) (2026-12-11)
+
+### Bug Fixes
+
+* optional statistics tab with averages and charts ([aae695d](https://github.com/Rudze/WEB-FoodTraking/commit/aae695d06388b15cf17d6fceeee4dd239a6a5099))
+
 ## [1.0.13](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.12...v1.0.13) (2026-12-11)
 
 ### Bug Fixes
