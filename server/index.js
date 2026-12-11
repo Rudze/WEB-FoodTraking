@@ -88,9 +88,9 @@ async function openSession(res, userId) {
 
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
-  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at`;
+  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -100,6 +100,7 @@ const publicUser = (u) => ({
   off_contrib: OFF_ENABLED,
   // Communauté : ce que les autres comptes peuvent voir
   share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes,
+  show_stats: u.show_stats,
   // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
   api_key: u.api_key_prefix
     ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
@@ -180,7 +181,7 @@ app.put('/api/me', auth, route(async (req, res) => {
   const u = req.user;
   const { rows } = await query(
     `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5,
-       share_food = $6, share_water = $7, share_recipes = $8
+       share_food = $6, share_water = $7, share_recipes = $8, show_stats = $9
      WHERE id = $1 RETURNING ${RET_USER}`,
     [
       u.id,
@@ -191,6 +192,7 @@ app.put('/api/me', auth, route(async (req, res) => {
       bool(req.body.share_food, u.share_food),
       bool(req.body.share_water, u.share_water),
       bool(req.body.share_recipes, u.share_recipes),
+      bool(req.body.show_stats, u.show_stats),
     ],
   );
   res.json(publicUser(rows[0]));
@@ -980,28 +982,42 @@ app.get('/api/v1/day', apiKeyAuth, route(async (req, res) => {
   });
 }));
 
-app.get('/api/v1/days', apiKeyAuth, route(async (req, res) => {
-  const to = req.query.to || todayParis();
-  const from = req.query.from || to;
-  if (!isDay(from) || !isDay(to)) throw new HttpError(400, 'Dates invalides (format AAAA-MM-JJ)');
-  if (from > to) throw new HttpError(400, '« from » doit être avant « to »');
-  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, '366 jours maximum');
+// Totaux par jour (jours vides inclus, à zéro) : sert à l'API v1 et à l'onglet Statistiques
+async function dailyTotals(userId, from, to) {
   const { rows } = await query(
     `SELECT d::date AS day,
             COALESCE(f.kcal, 0) AS kcal, COALESCE(f.p, 0) AS p, COALESCE(f.c, 0) AS c, COALESCE(f.l, 0) AS l,
-            COALESCE(w.ml, 0) AS ml
+            COALESCE(f.n, 0) AS n, COALESCE(w.ml, 0) AS ml
      FROM generate_series($2::date, $3::date, interval '1 day') d
      LEFT JOIN (
        SELECT day, SUM(quantity_g * kcal_100g / 100) AS kcal, SUM(quantity_g * proteins_100g / 100) AS p,
-              SUM(quantity_g * carbs_100g / 100) AS c, SUM(quantity_g * fat_100g / 100) AS l
+              SUM(quantity_g * carbs_100g / 100) AS c, SUM(quantity_g * fat_100g / 100) AS l, COUNT(*) AS n
        FROM food_entries WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day
      ) f ON f.day = d::date
      LEFT JOIN (
        SELECT day, SUM(amount_ml) AS ml FROM water_entries WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY day
      ) w ON w.day = d::date
      ORDER BY d`,
-    [req.apiUser.id, from, to],
+    [userId, from, to],
   );
+  return rows.map((r) => ({
+    date: r.day,
+    kcal: Number(r.kcal),
+    proteins: Number(r.p),
+    carbs: Number(r.c),
+    fat: Number(r.l),
+    entries: Number(r.n),
+    water_ml: Number(r.ml),
+  }));
+}
+
+app.get('/api/v1/days', apiKeyAuth, route(async (req, res) => {
+  const to = req.query.to || todayParis();
+  const from = req.query.from || to;
+  if (!isDay(from) || !isDay(to)) throw new HttpError(400, 'Dates invalides (format AAAA-MM-JJ)');
+  if (from > to) throw new HttpError(400, '« from » doit être avant « to »');
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, '366 jours maximum');
+  const rows = await dailyTotals(req.apiUser.id, from, to);
   res.json({
     from,
     to,
@@ -1009,10 +1025,49 @@ app.get('/api/v1/days', apiKeyAuth, route(async (req, res) => {
     days: rows.map((r) => ({
       date: r.day,
       kcal: Math.round(r.kcal),
-      proteins_g: r1(r.p),
-      carbs_g: r1(r.c),
-      fat_g: r1(r.l),
-      water_ml: Number(r.ml),
+      proteins_g: r1(r.proteins),
+      carbs_g: r1(r.carbs),
+      fat_g: r1(r.fat),
+      water_ml: r.water_ml,
+    })),
+  });
+}));
+
+
+/* -------------------------------------------------
+   8 ter. STATISTIQUES (onglet du site)
+------------------------------------------------- */
+
+app.get('/api/stats', auth, route(async (req, res) => {
+  const to = String(req.query.to || '');
+  const days = Math.min(366, Math.max(1, Math.round(num(req.query.days, { min: 1, max: 366, fallback: 7 }))));
+  if (!isDay(to)) throw new HttpError(400, 'Jour invalide');
+  const shift = (day, n) => {
+    const d = new Date(`${day}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const from = shift(to, -(days - 1));
+  const prevTo = shift(from, -1);
+  const prevFrom = shift(prevTo, -(days - 1));
+  const [current, previous, meals] = await Promise.all([
+    dailyTotals(req.user.id, from, to),
+    dailyTotals(req.user.id, prevFrom, prevTo),
+    query(
+      `SELECT meal, SUM(quantity_g * kcal_100g / 100) AS kcal, COUNT(DISTINCT day) AS days
+       FROM food_entries WHERE user_id = $1 AND day BETWEEN $2 AND $3 GROUP BY meal`,
+      [req.user.id, from, to],
+    ),
+  ]);
+  res.json({
+    from,
+    to,
+    goals: { kcal: req.user.kcal_goal, water_ml: req.user.water_goal_ml },
+    days: current,
+    previous: { from: prevFrom, to: prevTo, days: previous },
+    meals: Object.fromEntries(MEALS.map((m) => {
+      const row = meals.rows.find((r) => r.meal === m);
+      return [m, { kcal: row ? Number(row.kcal) : 0, days: row ? Number(row.days) : 0 }];
     })),
   });
 }));

@@ -129,6 +129,7 @@
           <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="eau">Eau</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes</button></li>
+          <li class="navbar-item" data-stats-nav hidden><button class="navbar-link" data-nav-link="statistiques">Stats</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="communaute">Communauté</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
         </ul>
@@ -264,6 +265,67 @@
       </article>
 
 
+      <!-- ===== PAGE : STATISTIQUES (activée dans Réglages) ===== -->
+      <article data-page="statistiques">
+
+        <header>
+          <h2 class="h2 article-title">Statistiques</h2>
+        </header>
+
+        <!-- Période : s'applique à tout ce qui est dessous -->
+        <div class="stats-filters" role="group" aria-label="Période">
+          <button type="button" class="chip active" data-stats-range="7" aria-pressed="true">7 jours</button>
+          <button type="button" class="chip" data-stats-range="30" aria-pressed="false">30 jours</button>
+          <button type="button" class="chip" data-stats-range="90" aria-pressed="false">90 jours</button>
+          <span class="stats-period" data-stats-period></span>
+        </div>
+
+        <div class="stats-body" data-stats-body>
+
+          <ul class="kpi-row" data-stats-kpis></ul>
+
+          <section class="viz-card">
+            <h3 class="viz-title">Calories par jour</h3>
+            <p class="viz-sub" data-stats-kcal-sub></p>
+            <div class="viz" data-chart="kcal"></div>
+          </section>
+
+          <section class="viz-card">
+            <h3 class="viz-title">D'où viennent tes calories</h3>
+            <p class="viz-sub">Part des calories apportées par chaque macro, en moyenne sur les jours suivis.</p>
+            <div data-chart="macros"></div>
+          </section>
+
+          <section class="viz-card">
+            <h3 class="viz-title">Calories moyennes par repas</h3>
+            <p class="viz-sub">Moyenne sur les jours où le repas a été noté.</p>
+            <div data-chart="meals"></div>
+          </section>
+
+          <section class="viz-card">
+            <h3 class="viz-title">Eau par jour</h3>
+            <p class="viz-sub" data-stats-water-sub></p>
+            <div class="viz" data-chart="water"></div>
+          </section>
+
+          <details class="stats-table">
+            <summary>Voir le tableau jour par jour</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Jour</th><th>kcal</th><th>Prot.</th><th>Gluc.</th><th>Lip.</th><th>Eau</th></tr></thead>
+                <tbody data-stats-table></tbody>
+              </table>
+            </div>
+          </details>
+
+        </div>
+
+        <!-- Une seule bulle d'info pour tous les graphiques -->
+        <div class="viz-tooltip" data-viz-tooltip role="tooltip" hidden></div>
+
+      </article>
+
+
       <!-- ===== PAGE : COMMUNAUTÉ ===== -->
       <article data-page="communaute">
 
@@ -373,6 +435,11 @@
             <label class="check"><input type="checkbox" name="share_food"><span><strong>Journal alimentaire</strong> : repas, calories et macros</span></label>
             <label class="check"><input type="checkbox" name="share_water"><span><strong>Eau</strong> : ce que tu bois chaque jour</span></label>
             <label class="check"><input type="checkbox" name="share_recipes"><span><strong>Recettes</strong> : les autres peuvent les voir et les copier</span></label>
+          </div>
+
+          <h3 class="h3 section-title">Statistiques</h3>
+          <div class="privacy-list">
+            <label class="check"><input type="checkbox" name="show_stats"><span><strong>Afficher l'onglet Stats</strong> : moyennes de calories, macros et eau sur 7, 30 ou 90 jours, avec graphiques</span></label>
           </div>
 
           <div class="form-actions">

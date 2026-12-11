@@ -133,3 +133,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_api_key_hash ON users (api_key_hash);
 
 -- Ajout rapide : un nom + des totaux (kcal, macros) saisis à la main, sans fiche d'aliment
 ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS is_quick BOOLEAN NOT NULL DEFAULT false;
+
+-- Onglet Statistiques (activé dans Réglages)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS show_stats BOOLEAN NOT NULL DEFAULT false;

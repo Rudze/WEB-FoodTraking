@@ -141,8 +141,10 @@ function onLogin(user) {
   document.body.classList.remove('is-guest', 'is-loading');
   renderUser();
   const page = location.hash.slice(1);
-  showPage(['journal', 'eau', 'recettes', 'communaute', 'reglages'].includes(page) ? page : 'journal');
+  const pages = ['journal', 'eau', 'recettes', 'communaute', 'reglages', ...(user.show_stats ? ['statistiques'] : [])];
+  showPage(pages.includes(page) ? page : 'journal');
   if (page === 'communaute') loadCommunity();
+  if (page === 'statistiques' && user.show_stats) loadStats();
   loadDay();
   loadFavorites();
   loadRecipes();
@@ -279,7 +281,8 @@ function renderUser() {
 
   const form = $('[data-settings-form]');
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
-  ['share_food', 'share_water', 'share_recipes'].forEach((key) => { form[key].checked = Boolean(u[key]); });
+  ['share_food', 'share_water', 'share_recipes', 'show_stats'].forEach((key) => { form[key].checked = Boolean(u[key]); });
+  $('[data-stats-nav]').hidden = !u.show_stats;
   renderApiKey();
 }
 
@@ -1459,7 +1462,7 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
     const form = event.target;
     const body = Object.fromEntries(new FormData(form));
     // Cases décochées : absentes du formulaire, on les envoie quand même à false
-    ['share_food', 'share_water', 'share_recipes'].forEach((key) => { body[key] = form[key].checked; });
+    ['share_food', 'share_water', 'share_recipes', 'show_stats'].forEach((key) => { body[key] = form[key].checked; });
     state.user = await api('/me', { method: 'PUT', body });
     renderUser();
     renderFoods();
@@ -1835,6 +1838,283 @@ $('[data-recipe-copy]').addEventListener('click', async () => {
     loadRecipes();
   } catch (err) { toast(err.message); }
 });
+
+
+/* -------------------------------------------------
+   8 bis. STATISTIQUES (onglet activé dans Réglages)
+   Graphiques en SVG faits main : barres fines (≤ 24 px, bout arrondi),
+   grille en traits fins, une bulle d'info au survol et au clavier,
+   tableau jour par jour pour tout relire sans survol.
+------------------------------------------------- */
+
+const stats = { range: 7, data: null };
+const MEAL_LABELS = Object.fromEntries(MEALS.map((m) => [m.id, m.label]));
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgEl(tag, attrs = {}, parent = null) {
+  const el = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+  if (parent) parent.append(el);
+  return el;
+}
+
+// Graduations « rondes » : 0, 500, 1 000… (3 à 4 traits)
+function niceTicks(max) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / 3;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((st) => st >= raw);
+  const ticks = [];
+  for (let v = 0; v <= max + step * 0.001; v += step) ticks.push(Math.round(v * 100) / 100);
+  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+const nf = (n) => Math.round(n).toLocaleString('fr-FR');
+const shortDate = (day) => fromDay(day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'numeric' });
+const longDate = (day) => fromDay(day).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// --- Bulle d'info (une seule pour toute la page) ---
+const vizTip = $('[data-viz-tooltip]');
+
+function showTip(target, value, label) {
+  vizTip.replaceChildren();
+  const strong = document.createElement('strong');
+  strong.textContent = value;
+  const small = document.createElement('span');
+  small.textContent = label;
+  vizTip.append(strong, small);
+  vizTip.hidden = false;
+  const r = target.getBoundingClientRect();
+  const x = Math.min(window.innerWidth - 70, Math.max(70, r.left + r.width / 2));
+  vizTip.style.left = `${x}px`;
+  vizTip.style.top = `${Math.max(50, r.top + (Number(target.dataset.barTop) || 0))}px`;
+}
+
+const hideTip = () => { vizTip.hidden = true; };
+
+// --- Histogramme vertical, une série + trait d'objectif ---
+function columnChart(el, days, { key, color, goal, format, label }) {
+  el.replaceChildren();
+  const width = el.clientWidth || 300;
+  const height = 190;
+  const m = { l: 38, r: 10, t: 16, b: 24 };
+  const pw = width - m.l - m.r;
+  const ph = height - m.t - m.b;
+  const values = days.map((d) => d[key]);
+  if (!values.some((v) => v > 0)) {
+    el.innerHTML = '<p class="viz-empty">Rien de noté sur cette période.</p>';
+    return;
+  }
+  const ticks = niceTicks(Math.max(...values, goal || 0) * 1.05);
+  const max = ticks[ticks.length - 1];
+  const y = (v) => m.t + ph - (v / max) * ph;
+  const band = pw / days.length;
+  const barW = Math.max(1, Math.min(24, band - 2));   // 2 px d'écart entre barres voisines
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': label });
+  ticks.forEach((t) => {
+    svgEl('line', { class: 'grid', x1: m.l, x2: width - m.r, y1: y(t), y2: y(t) }, svg);
+    const tx = svgEl('text', { x: m.l - 6, y: y(t) + 3, 'text-anchor': 'end' }, svg);
+    tx.textContent = format.tick(t);
+  });
+
+  // Étiquettes de dates : toutes sur 7 jours, sinon une sur 7 ou sur 15
+  const every = days.length <= 7 ? 1 : days.length <= 31 ? 7 : 15;
+  days.forEach((d, i) => {
+    if ((days.length - 1 - i) % every !== 0) return;
+    const tx = svgEl('text', { x: m.l + band * i + band / 2, y: height - 6, 'text-anchor': 'middle' }, svg);
+    tx.textContent = days.length <= 7
+      ? fromDay(d.date).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')
+      : shortDate(d.date);
+  });
+
+  days.forEach((d, i) => {
+    const v = d[key];
+    const x = m.l + band * i + (band - barW) / 2;
+    // Zone de survol : toute la hauteur de la colonne, plus large que la barre
+    const hit = svgEl('rect', {
+      class: 'hit', x: m.l + band * i, y: m.t, width: band, height: ph, tabindex: 0,
+      'aria-label': `${longDate(d.date)} : ${v > 0 ? format.value(v) : 'rien de noté'}`,
+    }, svg);
+    hit.dataset.barTop = v > 0 ? y(v) - m.t : ph;
+    const tipText = v > 0 ? format.value(v) : 'Rien de noté';
+    hit.addEventListener('pointerenter', () => showTip(hit, tipText, longDate(d.date)));
+    hit.addEventListener('focus', () => showTip(hit, tipText, longDate(d.date)));
+    hit.addEventListener('pointerleave', hideTip);
+    hit.addEventListener('blur', hideTip);
+    if (!(v > 0)) { svgEl('g', {}, svg); return; }   // jour vide : pas de barre
+    const top = y(v);
+    const h = m.t + ph - top;
+    const r = Math.min(4, barW / 2, h);
+    // Bout arrondi en haut, carré sur la ligne de base
+    svgEl('path', {
+      class: 'bar', fill: color,
+      d: `M${x},${m.t + ph} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${m.t + ph} Z`,
+    }, svg);
+  });
+
+  if (goal) {
+    svgEl('line', { class: 'goal', x1: m.l, x2: width - m.r, y1: y(goal), y2: y(goal) }, svg);
+    const gl = svgEl('text', { class: 'goal-label', x: width - m.r, y: y(goal) - 5, 'text-anchor': 'end' }, svg);
+    gl.textContent = `objectif ${format.tick(goal)}`;
+  }
+  el.append(svg);
+}
+
+// --- Part des calories par macro (barre segmentée haute) ---
+function macroBar(el, avg) {
+  const parts = [
+    { name: 'Protéines', kcal: avg.proteins * 4, grams: avg.proteins, color: cssVar('--color-protein'), text: 'seg-light' },
+    { name: 'Glucides', kcal: avg.carbs * 4, grams: avg.carbs, color: cssVar('--color-carbs'), text: 'seg-dark' },
+    { name: 'Lipides', kcal: avg.fat * 9, grams: avg.fat, color: cssVar('--color-fat'), text: 'seg-light' },
+  ];
+  const total = parts.reduce((t, p) => t + p.kcal, 0);
+  if (!(total > 0)) { el.innerHTML = '<p class="viz-empty">Rien de noté sur cette période.</p>'; return; }
+  const width = el.clientWidth || 300;
+  const bar = parts.filter((p) => p.kcal > 0).map((p) => {
+    const share = p.kcal / total;
+    const pct = `${Math.round(share * 100)} %`;
+    // Le pourcentage n'est écrit que s'il tient dans le bloc ; sinon il reste dans la bulle et la légende
+    const fits = share * width >= 46;
+    return `<div class="seg ${p.text}" style="flex:${share};background:${p.color}" tabindex="0"
+      data-tip="${pct} des calories" data-tip-label="${p.name} · ${grams(p.grams)} / jour"
+      aria-label="${p.name} : ${pct} des calories, ${grams(p.grams)} par jour">${fits ? pct : ''}</div>`;
+  }).join('');
+  el.innerHTML = `<div class="seg-bar" role="img" aria-label="Part des calories par macro">${bar}</div>
+    <ul class="viz-legend">${parts.map((p) => `<li><i style="background:${p.color}"></i>${p.name} <small>${grams(p.grams)} / jour</small></li>`).join('')}</ul>`;
+  $$('.seg', el).forEach((seg) => {
+    const on = () => showTip(seg, seg.dataset.tip, seg.dataset.tipLabel);
+    seg.addEventListener('pointerenter', on);
+    seg.addEventListener('focus', on);
+    seg.addEventListener('pointerleave', hideTip);
+    seg.addEventListener('blur', hideTip);
+  });
+}
+
+// --- Calories moyennes par repas (barres horizontales, ordre de la journée) ---
+function mealBars(el, meals) {
+  const rows = MEALS.map((m) => ({ name: m.label, avg: meals[m.id].days ? meals[m.id].kcal / meals[m.id].days : 0 }));
+  const max = Math.max(...rows.map((r) => r.avg));
+  if (!(max > 0)) { el.innerHTML = '<p class="viz-empty">Rien de noté sur cette période.</p>'; return; }
+  el.innerHTML = `<div class="hbars">${rows.map((r) => `
+    <div class="hbar">
+      <span class="hbar-name">${r.name}</span>
+      <span class="hbar-track">
+        ${r.avg > 0 ? `<span class="hbar-fill" style="width:calc(${(r.avg / max) * 100}% - 70px)"></span>` : ''}
+        <span class="hbar-value">${r.avg > 0 ? `${nf(r.avg)} kcal` : '—'}</span>
+      </span>
+    </div>`).join('')}</div>`;
+}
+
+const average = (list, key) => (list.length ? list.reduce((t, d) => t + d[key], 0) / list.length : 0);
+
+function statsSummary(days) {
+  const tracked = days.filter((d) => d.entries > 0);
+  const watered = days.filter((d) => d.water_ml > 0);
+  return {
+    tracked,
+    kcal: average(tracked, 'kcal'),
+    proteins: average(tracked, 'proteins'),
+    carbs: average(tracked, 'carbs'),
+    fat: average(tracked, 'fat'),
+    water: average(watered, 'water_ml'),
+    watered,
+  };
+}
+
+function deltaText(now, before, unit, n) {
+  if (!(before > 0) || !(now > 0)) return '';
+  const d = now - before;
+  const sign = d > 0 ? '+' : d < 0 ? '−' : '±';
+  return `${sign}${unit === 'L' ? liters(Math.abs(d)).replace(' L', '') : nf(Math.abs(d))} ${unit} vs les ${n} j d'avant`;
+}
+
+function renderStats() {
+  const data = stats.data;
+  if (!data) return;
+  const n = data.days.length;
+  const cur = statsSummary(data.days);
+  const prev = statsSummary(data.previous.days);
+  const goal = data.goals.kcal;
+  const onTarget = cur.tracked.filter((d) => Math.abs(d.kcal - goal) <= goal * 0.1).length;
+
+  $('[data-stats-period]').textContent = `du ${shortDate(data.from)} au ${shortDate(data.to)}`;
+
+  const tile = (label, value, unit, delta) => `
+    <li class="kpi">
+      <p class="kpi-label">${label}</p>
+      <p class="kpi-value">${value}${unit ? ` <small>${unit}</small>` : ''}</p>
+      <p class="kpi-delta">${delta || '&nbsp;'}</p>
+    </li>`;
+  $('[data-stats-kpis]').innerHTML = [
+    tile('Calories par jour', cur.tracked.length ? nf(cur.kcal) : '—', 'kcal', deltaText(cur.kcal, prev.kcal, 'kcal', n)),
+    tile('Protéines par jour', cur.tracked.length ? grams(cur.proteins).replace(' g', '') : '—', 'g', deltaText(cur.proteins, prev.proteins, 'g', n)),
+    tile('Eau par jour', cur.watered.length ? liters(cur.water).replace(' L', '') : '—', 'L', deltaText(cur.water, prev.water, 'L', n)),
+    tile('Jours suivis', `${cur.tracked.length}/${n}`, '', `${onTarget} dans l'objectif (±10 %)`),
+  ].join('');
+
+  $('[data-stats-kcal-sub]').textContent = cur.tracked.length
+    ? `Moyenne ${nf(cur.kcal)} kcal sur ${cur.tracked.length} jour(s) suivi(s) · objectif ${nf(goal)} kcal (trait).`
+    : `Objectif ${nf(goal)} kcal (trait).`;
+  $('[data-stats-water-sub]').textContent = `Objectif ${liters(data.goals.water_ml)} par jour (trait).`;
+
+  columnChart($('[data-chart="kcal"]'), data.days, {
+    key: 'kcal', color: cssVar('--color-kcal'), goal,
+    label: `Calories par jour, du ${shortDate(data.from)} au ${shortDate(data.to)}`,
+    format: { tick: (v) => nf(v), value: (v) => `${nf(v)} kcal` },
+  });
+  macroBar($('[data-chart="macros"]'), cur);
+  mealBars($('[data-chart="meals"]'), data.meals);
+  columnChart($('[data-chart="water"]'), data.days, {
+    key: 'water_ml', color: cssVar('--color-water-viz'), goal: data.goals.water_ml,
+    label: `Eau par jour, du ${shortDate(data.from)} au ${shortDate(data.to)}`,
+    format: { tick: (v) => (v === 0 ? '0' : liters(v)), value: (v) => liters(v) },
+  });
+
+  $('[data-stats-table]').innerHTML = [...data.days].reverse().map((d) => `
+    <tr>
+      <td>${longDate(d.date)}</td>
+      <td>${d.entries ? nf(d.kcal) : '—'}</td>
+      <td>${d.entries ? grams(d.proteins) : '—'}</td>
+      <td>${d.entries ? grams(d.carbs) : '—'}</td>
+      <td>${d.entries ? grams(d.fat) : '—'}</td>
+      <td>${d.water_ml ? liters(d.water_ml) : '—'}</td>
+    </tr>`).join('');
+}
+
+async function loadStats() {
+  const body = $('[data-stats-body]');
+  body.classList.add('loading');   // on garde l'ancien rendu pendant le chargement
+  try {
+    stats.data = await api(`/stats?to=${toDay(new Date())}&days=${stats.range}`);
+    renderStats();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    body.classList.remove('loading');
+  }
+}
+
+$$('[data-stats-range]').forEach((btn) => btn.addEventListener('click', () => {
+  stats.range = Number(btn.dataset.statsRange);
+  $$('[data-stats-range]').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+    b.setAttribute('aria-pressed', String(b === btn));
+  });
+  loadStats();
+}));
+
+$('[data-nav-link="statistiques"]').addEventListener('click', loadStats);
+
+// Les graphiques suivent la largeur de la box
+let statsResize;
+new ResizeObserver(() => {
+  clearTimeout(statsResize);
+  statsResize = setTimeout(() => { if ($('[data-page="statistiques"]').classList.contains('active')) renderStats(); }, 150);
+}).observe($('[data-stats-body]'));
+window.addEventListener('scroll', hideTip, { passive: true });
 
 
 /* -------------------------------------------------

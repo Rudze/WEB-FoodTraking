@@ -46,6 +46,7 @@ It is a plain **HTML / CSS / JavaScript** front-end (same layout as my other sit
 * ✅ **Favorites** and **Recipes** (photo + foods): add a whole recipe to a meal in one click, or adjust quantities first
 * ✅ **Quick add**: a name and totals (kcal, macros) for meals eaten out, kept only in the journal
 * ✅ **Personal API key** (read-only) to fetch daily calories, macros and water from other tools
+* ✅ **Statistics** tab (opt-in): 7 / 30 / 90-day averages, calories and water per day, macro split, calories per meal
 * ✅ **Water tracking**: one tap on **+** adds your bottle size (default 1 L)
 * ✅ **Responsive**: works on desktop and phone
 
