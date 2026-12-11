@@ -1,3 +1,9 @@
+## [1.0.13](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.12...v1.0.13) (2026-12-11)
+
+### Bug Fixes
+
+* personal API key and quick add of calories and macros ([b37c7cf](https://github.com/Rudze/WEB-FoodTraking/commit/b37c7cfc31bf6758b02e29c319ae4eef5a3e349a))
+
 ## [1.0.12](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.11...v1.0.12) (2026-12-10)
 
 ### Bug Fixes
