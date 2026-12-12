@@ -1,3 +1,9 @@
+## [1.0.24](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.23...v1.0.24) (2026-12-12)
+
+### Bug Fixes
+
+* custom box color and profile look shown to visitors ([d3492ee](https://github.com/Rudze/WEB-FoodTraking/commit/d3492eed6b6286fe18be42e2b517747ae79a9ac8))
+
 ## [1.0.23](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.22...v1.0.23) (2026-12-12)
 
 ### Bug Fixes
