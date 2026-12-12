@@ -1,3 +1,9 @@
+## [1.0.20](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.19...v1.0.20) (2026-12-12)
+
+### Bug Fixes
+
+* contribute button linking to the GitHub project in settings ([af743b5](https://github.com/Rudze/WEB-FoodTraking/commit/af743b5a36f6e77f34e3d2f1078fc08280d99ec5))
+
 ## [1.0.19](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.18...v1.0.19) (2026-12-12)
 
 ### Bug Fixes
