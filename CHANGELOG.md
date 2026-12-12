@@ -1,3 +1,9 @@
+## [1.0.21](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.20...v1.0.21) (2026-12-12)
+
+### Bug Fixes
+
+* weight tracking and all-in-one journal layout ([07cc3af](https://github.com/Rudze/WEB-FoodTraking/commit/07cc3afb02d331e991939232cdc599e1a3bf1d9f))
+
 ## [1.0.20](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.19...v1.0.20) (2026-12-12)
 
 ### Bug Fixes
