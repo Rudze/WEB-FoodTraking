@@ -836,6 +836,10 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Réglages : bouton Contribuer */
+.contribute-btn { margin-top: 12px; width: 100%; }
+.contribute-btn ion-icon { font-size: 18px; }
+
 /* Recettes : préparation et cuisson */
 .recipe-desc { margin-top: 18px; }
 .recipe-desc textarea.form-input { min-height: 110px; height: 150px; margin-bottom: 0; line-height: 1.5; }
