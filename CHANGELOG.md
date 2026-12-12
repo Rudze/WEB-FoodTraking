@@ -1,3 +1,9 @@
+## [1.0.16](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.15...v1.0.16) (2026-12-12)
+
+### Bug Fixes
+
+* clear message when Open Food Facts is unreachable, remove photo button from search ([555f37b](https://github.com/Rudze/WEB-FoodTraking/commit/555f37b6638736c0346bf724abec7704f8a2b73c))
+
 ## [1.0.15](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.14...v1.0.15) (2026-12-11)
 
 ### Bug Fixes
