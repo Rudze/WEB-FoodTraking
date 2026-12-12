@@ -1,3 +1,9 @@
+## [1.0.23](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.22...v1.0.23) (2026-12-12)
+
+### Bug Fixes
+
+* 'Suivis' settings section with weight on by default and a water toggle ([cf8a6c4](https://github.com/Rudze/WEB-FoodTraking/commit/cf8a6c4e7086e9f31693ec6a50f28b01a924db97))
+
 ## [1.0.22](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.21...v1.0.22) (2026-12-12)
 
 ### Bug Fixes
