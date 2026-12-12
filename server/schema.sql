@@ -136,3 +136,6 @@ ALTER TABLE food_entries ADD COLUMN IF NOT EXISTS is_quick BOOLEAN NOT NULL DEFA
 
 -- Onglet Statistiques (activé dans Réglages)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS show_stats BOOLEAN NOT NULL DEFAULT false;
+
+-- Recettes : description / étapes de préparation et de cuisson
+ALTER TABLE recipes ADD COLUMN IF NOT EXISTS description TEXT;

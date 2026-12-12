@@ -836,6 +836,11 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Recettes : préparation et cuisson */
+.recipe-desc { margin-top: 18px; }
+.recipe-desc textarea.form-input { min-height: 110px; height: 150px; margin-bottom: 0; line-height: 1.5; }
+.recipe-desc-text { color: var(--text); font-size: var(--fs-7); line-height: 1.6; white-space: pre-line; }
+
 /* Calculateur d'objectif de calories */
 .calc-link { margin-top: 8px; font-size: var(--fs-8); justify-self: start; }
 .calc-modal { width: min(520px, calc(100% - 24px)); overflow-y: auto; }

@@ -810,6 +810,10 @@
         <input type="text" name="name" class="form-input" required maxlength="120" placeholder="Ex. Pâtes bolognaise">
       </label>
 
+      <label class="field recipe-desc"><span>Préparation et cuisson</span>
+        <textarea name="description" class="form-input" maxlength="5000" placeholder="Ex. 1. Faire revenir l'oignon 5 min.&#10;2. Ajouter la viande hachée, cuire 10 min à feu moyen.&#10;3. Cuire les pâtes 9 min dans l'eau salée."></textarea>
+      </label>
+
       <h3 class="h3 section-title">Aliments</h3>
       <ul class="entry-list" data-recipe-items></ul>
       <button type="button" class="add-btn" data-recipe-add-food><ion-icon name="add"></ion-icon><span>Ajouter un aliment</span></button>
@@ -840,6 +844,10 @@
     </header>
     <figure class="recipe-view-img" data-recipe-view-img></figure>
     <p class="product-brand" data-recipe-view-author></p>
+    <div data-recipe-view-desc-box hidden>
+      <h3 class="h3 section-title">Préparation et cuisson</h3>
+      <p class="recipe-desc-text" data-recipe-view-desc></p>
+    </div>
     <h3 class="h3 section-title">Aliments</h3>
     <ul class="entry-list" data-recipe-view-items></ul>
     <p class="recipe-total" data-recipe-view-total></p>

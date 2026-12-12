@@ -787,7 +787,7 @@ const recipeImageVersion = (r) => (r.image_updated_at ? new Date(r.image_updated
 
 async function loadRecipes(userId, recipeId = null) {
   const { rows } = await query(
-    `SELECT r.id, r.name, r.image_updated_at,
+    `SELECT r.id, r.name, r.description, r.image_updated_at,
             COALESCE(json_agg(json_build_object('product', i.product, 'quantity_g', i.quantity_g) ORDER BY i.position)
                      FILTER (WHERE i.id IS NOT NULL), '[]') AS items
      FROM recipes r LEFT JOIN recipe_items i ON i.recipe_id = r.id
@@ -798,6 +798,7 @@ async function loadRecipes(userId, recipeId = null) {
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    description: r.description || '',
     image_version: recipeImageVersion(r),
     items: r.items.map((i) => ({ ...i.product, quantity_g: Number(i.quantity_g) })),
   }));
@@ -807,6 +808,7 @@ async function loadRecipes(userId, recipeId = null) {
 async function saveRecipe(userId, recipeId, body) {
   const name = text(body.name, 120);
   if (!name) throw new HttpError(400, 'Nom de la recette requis');
+  const description = text(body.description, 5000);   // préparation, cuisson… (retours à la ligne gardés)
   if (!Array.isArray(body.items) || body.items.length === 0) throw new HttpError(400, 'Ajoute au moins un aliment');
   if (body.items.length > 100) throw new HttpError(400, 'Trop d\'aliments');
   const items = body.items.map((i) => ({ product: cleanItem(i), quantity_g: num(i.quantity_g, { min: 0.1, max: 10000 }) }));
@@ -817,13 +819,14 @@ async function saveRecipe(userId, recipeId, body) {
     let id = recipeId;
     if (id) {
       const { rowCount } = await client.query(
-        'UPDATE recipes SET name = $3, updated_at = now() WHERE id = $1 AND user_id = $2', [id, userId, name],
+        'UPDATE recipes SET name = $3, description = $4, updated_at = now() WHERE id = $1 AND user_id = $2',
+        [id, userId, name, description],
       );
       if (!rowCount) throw new HttpError(404, 'Recette introuvable');
       await client.query('DELETE FROM recipe_items WHERE recipe_id = $1', [id]);
     } else {
       const { rows } = await client.query(
-        'INSERT INTO recipes (user_id, name) VALUES ($1, $2) RETURNING id', [userId, name],
+        'INSERT INTO recipes (user_id, name, description) VALUES ($1, $2, $3) RETURNING id', [userId, name, description],
       );
       id = rows[0].id;
     }
@@ -1155,7 +1158,7 @@ app.post('/api/recipes/:id/copy', auth, route(async (req, res) => {
   );
   if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
   const [src] = await loadRecipes(rows[0].user_id, rows[0].id);
-  const id = await saveRecipe(req.user.id, null, { name: src.name, items: src.items });
+  const id = await saveRecipe(req.user.id, null, { name: src.name, description: src.description, items: src.items });
   await query(
     `UPDATE recipes SET image = s.image, image_updated_at = s.image_updated_at
      FROM recipes s WHERE recipes.id = $1 AND s.id = $2`, [id, src.id],

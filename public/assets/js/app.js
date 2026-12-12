@@ -1100,6 +1100,7 @@ function openRecipeEditor(recipe = null) {
   editor.removePhoto = false;
   recipeForm.reset();
   recipeForm.name.value = recipe?.name ?? '';
+  recipeForm.description.value = recipe?.description ?? '';
   $('[data-recipe-title]').textContent = recipe ? 'Modifier la recette' : 'Nouvelle recette';
   $('[data-recipe-delete]').hidden = !recipe;
   $('[data-recipe-error]').textContent = '';
@@ -1164,7 +1165,7 @@ recipeForm.addEventListener('submit', async (event) => {
   const items = editor.items.filter((i) => i.quantity_g > 0);
   if (!items.length) { error.textContent = 'Ajoute au moins un aliment.'; return; }
   try {
-    const body = { name: recipeForm.name.value, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) };
+    const body = { name: recipeForm.name.value, description: recipeForm.description.value, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) };
     const saved = editor.id
       ? await api(`/recipes/${editor.id}`, { method: 'PUT', body })
       : await api('/recipes', { method: 'POST', body });
@@ -1965,6 +1966,8 @@ $('[data-member-recipes]').addEventListener('click', (event) => {
   $('[data-recipe-view-name]').textContent = r.name;
   $('[data-recipe-view-img]').innerHTML = recipeImage(r);
   $('[data-recipe-view-author]').textContent = `Recette de ${community.member.name}`;
+  $('[data-recipe-view-desc]').textContent = r.description || '';   // texte brut : retours à la ligne gardés par le CSS
+  $('[data-recipe-view-desc-box]').hidden = !r.description;
   $('[data-recipe-view-items]').innerHTML = r.items.map((i) => `
     <li class="entry">
       ${i.image_url ? `<img class="entry-img" src="${esc(i.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
