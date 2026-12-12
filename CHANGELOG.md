@@ -1,3 +1,9 @@
+## [1.0.19](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.18...v1.0.19) (2026-12-12)
+
+### Bug Fixes
+
+* goal changes apply from today on, and save a meal as a recipe ([2390308](https://github.com/Rudze/WEB-FoodTraking/commit/2390308b0d2efe9547c70e56007a26e7d93a0765))
+
 ## [1.0.18](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.17...v1.0.18) (2026-12-12)
 
 ### Bug Fixes
