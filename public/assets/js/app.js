@@ -153,6 +153,7 @@ function onLogin(user) {
 
 function logoutLocal() {
   state.user = null;
+  visitingLook = false;
   document.body.classList.add('is-guest');
   document.body.classList.remove('is-loading');
   $('[data-user-name]').textContent = 'FoodTracking';
@@ -292,6 +293,8 @@ function renderUser() {
   ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'show_water', 'combined_journal']
     .forEach((key) => { form[key].checked = Boolean(u[key]); });
   form.bg_mode.value = u.bg_mode || 'cover';
+  form.box_color.value = u.box_color || '';
+  if (u.box_color) $('[data-box-picker]').value = u.box_color;
   form.bg_dim.value = u.bg_dim ?? 40;
   renderBackground();
   $('[data-stats-nav]').hidden = !u.show_stats;
@@ -1858,27 +1861,79 @@ const BG_STYLES = {
   center: { size: 'auto', repeat: 'no-repeat' },
 };
 
-// Applique le fond ; mode et assombrissement lus dans le formulaire (aperçu en direct avant d'enregistrer)
-function renderBackground() {
-  const u = state.user;
+// --- Couleur des boîtes : une teinte choisie -> les 4 couleurs de fond du site ---
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255; const g = ((n >> 8) & 255) / 255; const b = (n & 255) / 255;
+  const max = Math.max(r, g, b); const min = Math.min(r, g, b); const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, sat, l];
+}
+
+// Clair interdit : la luminosité est plafonnée à 26 % pour garder le texte blanc lisible
+function applyBoxColor(hex) {
+  const root = document.documentElement.style;
+  const vars = ['--bg-box', '--bg-box-2', '--bg-tag', '--border', '--bg-page'];
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) { vars.forEach((v) => root.removeProperty(v)); return; }
+  const [h, sat, l0] = hexToHsl(hex);
+  const l = Math.min(0.26, Math.max(0.04, l0)) * 100;
+  const sp = Math.round(Math.min(sat, 0.6) * 100);
+  root.setProperty('--bg-box', `hsl(${h}, ${sp}%, ${l}%)`);
+  root.setProperty('--bg-box-2', `hsl(${h}, ${sp}%, ${l + 1.5}%)`);
+  root.setProperty('--bg-tag', `hsl(${h}, ${sp}%, ${l + 5}%)`);
+  root.setProperty('--border', `hsl(${h}, ${Math.round(sp * 0.6)}%, ${l + 11}%)`);
+  root.setProperty('--bg-page', `hsl(${h}, ${sp}%, ${Math.max(3, l - 5)}%)`);
+}
+
+// Pose une apparence : la mienne, ou celle d'un profil visité dans Communauté
+function paintLook(look) {
   const layer = $('[data-user-bg]');
-  const version = u?.bg_version;
-  const form = $('[data-settings-form]');
-  const mode = BG_STYLES[form.bg_mode.value] ? form.bg_mode.value : 'cover';
-  const dim = Number(form.bg_dim.value) || 0;
-  $('[data-bg-dim-value]').textContent = `${dim} %`;
+  const version = look?.bg_version;
   layer.hidden = !version;
   $('[data-bg-fx]').hidden = Boolean(version);   // le fond décoratif s'efface derrière l'image
+  applyBoxColor(look?.box_color);
+  if (!version) return;
+  const mode = BG_STYLES[look.bg_mode] ? look.bg_mode : 'cover';
+  layer.style.backgroundImage = `url("${look.url}")`;
+  layer.style.backgroundSize = BG_STYLES[mode].size;
+  layer.style.backgroundRepeat = BG_STYLES[mode].repeat;
+  layer.style.setProperty('--bg-dim', (Number(look.bg_dim) || 0) / 100);
+}
+
+let visitingLook = false;   // true pendant la visite d'un profil
+
+// Mon apparence ; mode, assombrissement et couleur lus dans le formulaire (aperçu en direct avant d'enregistrer)
+function renderBackground() {
+  const u = state.user;
+  const version = u?.bg_version;
+  const form = $('[data-settings-form]');
+  const dim = Number(form.bg_dim.value) || 0;
+  $('[data-bg-dim-value]').textContent = `${dim} %`;
   $('[data-bg-remove]').hidden = !version;
   $('[data-bg-options]').hidden = !version;
   const url = version ? `/api/me/background?v=${version}` : '';
   $('[data-bg-preview]').innerHTML = version ? `<img src="${url}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
-  if (!version) return;
-  layer.style.backgroundImage = `url("${url}")`;
-  layer.style.backgroundSize = BG_STYLES[mode].size;
-  layer.style.backgroundRepeat = BG_STYLES[mode].repeat;
-  layer.style.setProperty('--bg-dim', dim / 100);
+  const color = form.box_color.value;
+  $$('[data-box-swatch]').forEach((sw) => sw.classList.toggle('active', sw.dataset.boxSwatch === color));
+  $('.swatch-custom').classList.toggle('active', Boolean(color) && !$(`[data-box-swatch="${color}"]`));
+  if (visitingLook) return;
+  paintLook(u ? { bg_version: version, url, bg_mode: form.bg_mode.value, bg_dim: dim, box_color: color } : null);
 }
+
+$('[data-box-colors]').addEventListener('click', (event) => {
+  const sw = event.target.closest('[data-box-swatch]');
+  if (!sw) return;
+  $('[data-settings-form]').box_color.value = sw.dataset.boxSwatch;
+  renderBackground();
+});
+
+$('[data-box-picker]').addEventListener('input', (event) => {
+  $('[data-settings-form]').box_color.value = event.target.value;
+  renderBackground();
+});
 
 $('[data-settings-form]').bg_mode.addEventListener('change', renderBackground);
 $('[data-settings-form]').bg_dim.addEventListener('input', renderBackground);
@@ -1998,6 +2053,7 @@ function shareTags(m) {
 }
 
 async function loadCommunity() {
+  endVisitLook();
   $('[data-community-list]').hidden = false;
   $('[data-member-view]').hidden = true;
   try {
@@ -2019,6 +2075,10 @@ async function loadCommunity() {
 }
 
 $('[data-nav-link="communaute"]').addEventListener('click', loadCommunity);
+// Quitter la Communauté par un autre onglet : on remet son apparence
+$$('[data-nav-link]').forEach((link) => link.addEventListener('click', () => {
+  if (link.dataset.navLink !== 'communaute') endVisitLook();
+}));
 
 $('[data-members]').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-member]');
@@ -2027,8 +2087,22 @@ $('[data-members]').addEventListener('click', (event) => {
 
 $('[data-member-back]').addEventListener('click', loadCommunity);
 
+// Pendant une visite de profil, on montre son fond et sa couleur ; on remet les miens en sortant
+function showVisitLook(m) {
+  visitingLook = true;
+  const look = m.look || {};
+  paintLook({ ...look, url: look.bg_version ? `/api/users/${m.id}/background?v=${look.bg_version}` : '' });
+}
+
+function endVisitLook() {
+  if (!visitingLook) return;
+  visitingLook = false;
+  renderBackground();
+}
+
 function openMember(m) {
   community.member = m;
+  showVisitLook(m);
   community.day = toDay(new Date());
   $('[data-community-list]').hidden = true;
   $('[data-member-view]').hidden = false;

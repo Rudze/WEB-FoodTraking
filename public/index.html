@@ -519,7 +519,24 @@
             <label class="check"><input type="checkbox" name="combined_journal"><span><strong>Tout sur une page</strong> : le Journal affiche le poids en haut, les repas au milieu et l'eau en bas (selon les suivis actifs)</span></label>
           </div>
 
-          <h3 class="h3 section-title">Fond d'écran</h3>
+          <h3 class="h3 section-title">Personnalisation</h3>
+          <p class="scan-status">Ce que tu choisis ici, les autres le voient aussi quand ils visitent ton profil dans Communauté.</p>
+
+          <div class="field box-color-field"><span>Couleur des boîtes</span>
+            <div class="box-colors" data-box-colors>
+              <button type="button" class="swatch" data-box-swatch="" title="Anthracite (d'origine)" style="--sw:#1e1e1f"></button>
+              <button type="button" class="swatch" data-box-swatch="#141b2d" title="Bleu nuit" style="--sw:#141b2d"></button>
+              <button type="button" class="swatch" data-box-swatch="#13241c" title="Vert forêt" style="--sw:#13241c"></button>
+              <button type="button" class="swatch" data-box-swatch="#2a1418" title="Bordeaux" style="--sw:#2a1418"></button>
+              <button type="button" class="swatch" data-box-swatch="#1f1630" title="Violet" style="--sw:#1f1630"></button>
+              <button type="button" class="swatch" data-box-swatch="#0b0b0c" title="Noir" style="--sw:#0b0b0c"></button>
+              <label class="swatch swatch-custom" title="Couleur au choix"><ion-icon name="color-palette-outline"></ion-icon><input type="color" data-box-picker></label>
+            </div>
+            <input type="hidden" name="box_color">
+            <p class="scan-status">Les couleurs trop claires sont assombries automatiquement pour que le texte reste lisible.</p>
+          </div>
+
+          <h3 class="h3 section-title sub-title">Fond d'écran</h3>
           <div class="bg-settings">
             <figure class="bg-preview" data-bg-preview><ion-icon name="image-outline"></ion-icon></figure>
             <div class="avatar-actions">

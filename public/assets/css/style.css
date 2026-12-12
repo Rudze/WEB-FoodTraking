@@ -375,6 +375,7 @@ main {
   left: 0;
   width: 100%;
   background: hsla(240, 1%, 17%, 0.75);
+  background: color-mix(in srgb, var(--bg-tag) 80%, transparent);   /* suit la couleur des boîtes */
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border);
@@ -836,6 +837,30 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 }
 
 .link-danger { color: var(--color-danger); }
+
+/* Couleur des boîtes (Personnalisation) */
+.box-color-field { margin-bottom: 18px; }
+.box-colors { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--sw, var(--bg-box-2));
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: var(--transition-1);
+}
+.swatch:hover { border-color: var(--text-muted); }
+.swatch.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg-box), 0 0 0 4px var(--accent); }
+.swatch-custom { color: var(--text); font-size: 18px; overflow: hidden; }
+.swatch-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.sub-title { margin-top: 10px; }
+
+/* Visite d'un profil : petit bandeau qui rappelle qu'on voit son apparence */
+.visit-note { color: var(--text-muted); font-size: var(--fs-8); margin: -10px 0 15px; }
 
 /* Fond d'écran du compte : derrière tout, assombri par un voile réglable */
 .user-bg {

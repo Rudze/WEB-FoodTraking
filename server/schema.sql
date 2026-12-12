@@ -189,3 +189,6 @@ BEGIN
     INSERT INTO app_migrations (name) VALUES ('weight_default_on');
   END IF;
 END $$;
+
+-- Personnalisation : couleur des boîtes (hex), visible aussi par les visiteurs du profil
+ALTER TABLE users ADD COLUMN IF NOT EXISTS box_color TEXT;

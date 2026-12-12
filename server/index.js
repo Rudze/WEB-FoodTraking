@@ -89,9 +89,9 @@ async function openSession(res, userId) {
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
   u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.show_water, u.combined_journal,
-  u.bg_updated_at, u.bg_mode, u.bg_dim`;
+  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -109,6 +109,7 @@ const publicUser = (u) => ({
   bg_version: u.bg_updated_at ? new Date(u.bg_updated_at).getTime() : null,
   bg_mode: u.bg_mode,
   bg_dim: u.bg_dim,
+  box_color: u.box_color,
   // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
   api_key: u.api_key_prefix
     ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
@@ -195,7 +196,7 @@ app.put('/api/me', auth, route(async (req, res) => {
   const { rows } = await query(
     `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5,
        share_food = $6, share_water = $7, share_recipes = $8, show_stats = $9,
-       show_weight = $10, combined_journal = $11, bg_mode = $12, bg_dim = $13, show_water = $14
+       show_weight = $10, combined_journal = $11, bg_mode = $12, bg_dim = $13, show_water = $14, box_color = $15
      WHERE id = $1 RETURNING ${RET_USER}`,
     [
       u.id,
@@ -212,6 +213,9 @@ app.put('/api/me', auth, route(async (req, res) => {
       BG_MODES.includes(req.body.bg_mode) ? req.body.bg_mode : u.bg_mode,
       Math.round(num(req.body.bg_dim, { min: 0, max: 85, fallback: u.bg_dim })),
       bool(req.body.show_water, u.show_water),
+      // Couleur des boîtes : #rrggbb, ou vide = couleur d'origine
+      req.body.box_color === undefined ? u.box_color
+        : (/^#[0-9a-f]{6}$/i.test(req.body.box_color) ? req.body.box_color.toLowerCase() : null),
     ],
   );
   const n = rows[0];
@@ -1235,7 +1239,8 @@ app.get('/api/stats', auth, route(async (req, res) => {
 
 async function loadMember(id) {
   const { rows } = await query(
-    'SELECT id, name, avatar_updated_at, share_food, share_water, share_recipes FROM users WHERE id = $1', [id],
+    `SELECT id, name, avatar_updated_at, share_food, share_water, share_recipes, bg_updated_at, bg_mode, bg_dim, box_color
+     FROM users WHERE id = $1`, [id],
   );
   if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable');
   return rows[0];
@@ -1249,16 +1254,32 @@ const memberJson = (m) => ({
   share_water: m.share_water,
   share_recipes: m.share_recipes,
   recipes: m.recipes === undefined ? undefined : Number(m.recipes),
+  // Apparence du profil (fond d'écran + couleur des boîtes), montrée à ceux qui le visitent
+  look: {
+    bg_version: m.bg_updated_at ? new Date(m.bg_updated_at).getTime() : null,
+    bg_mode: m.bg_mode,
+    bg_dim: m.bg_dim,
+    box_color: m.box_color,
+  },
 });
 
 app.get('/api/community', auth, route(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.name, u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes,
+            u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color,
             (SELECT count(*) FROM recipes r WHERE r.user_id = u.id) AS recipes
      FROM users u WHERE u.id <> $1 ORDER BY lower(u.name)`,
     [req.user.id],
   );
   res.json(rows.map((m) => ({ ...memberJson(m), recipes: m.share_recipes ? Number(m.recipes) : null })));
+}));
+
+app.get('/api/users/:id/background', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT bg_image FROM users WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]?.bg_image) throw new HttpError(404, 'Pas de fond');
+  const buf = rows[0].bg_image;
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
 }));
 
 app.get('/api/users/:id/avatar', auth, route(async (req, res) => {
