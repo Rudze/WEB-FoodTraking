@@ -532,11 +532,17 @@ app.get('/api/off/search', auth, route(async (req, res) => {
 app.get('/api/off/product/:code', auth, route(async (req, res) => {
   const code = String(req.params.code).replace(/\D/g, '');
   if (!code) throw new HttpError(400, 'Code-barres invalide');
-  const { rows } = await query(`SELECT ${CUSTOM_COLS} FROM custom_foods WHERE barcode = $1`, [code]);
+  // Un même produit peut être lu en UPC-A (12 chiffres) ou en EAN-13 (le même avec un 0 devant)
+  const codes = [code];
+  if (code.length === 12) codes.push(`0${code}`);
+  if (code.length === 13 && code.startsWith('0')) codes.push(code.slice(1));
+  const { rows } = await query(`SELECT ${CUSTOM_COLS} FROM custom_foods WHERE barcode = ANY($1)`, [codes]);
   if (rows[0]) return res.json(customProduct(rows[0]));
-  const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`);
-  if (!data || data.status === 0 || !data.product) throw new HttpError(404, 'Produit introuvable');
-  res.json(cleanProduct({ ...data.product, code }));
+  for (const c of codes) {
+    const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${c}.json?fields=${OFF_FIELDS}`);
+    if (data && data.status !== 0 && data.product) return res.json(cleanProduct({ ...data.product, code: c }));
+  }
+  throw new HttpError(404, 'Produit introuvable');
 }));
 
 const optNum = (v, max) => (v === undefined || v === null || v === '' ? null : num(v, { max }));

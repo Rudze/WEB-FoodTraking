@@ -1215,20 +1215,70 @@ function loadScript(src) {
   });
 }
 
-// Renvoie une fonction read(source) -> code | null (source = <video>, <img> ou <canvas>)
+// Les essais tournent à chaque image : zone lue, agrandissement, contraste, méthode noir et blanc.
+// Mesuré sur des codes petits / lointains / flous : le renfort de contraste est ce qui aide le plus.
+const SCAN_PASSES = [
+  { zone: [0.075, 0.25, 0.85, 0.5], scale: 1, contrast: 1.8, bin: 'H' },   // bande du cadre de visée
+  { zone: [0, 0, 1, 1], scale: 2, contrast: 2.5, bin: 'H', bright: 1.1 },   // image entière agrandie (codes flous)
+  { zone: [0.15, 0.35, 0.7, 0.3], scale: 2, contrast: 1.8, bin: 'G' },     // centre serré (codes petits)
+  { zone: [0.075, 0.25, 0.85, 0.5], scale: 2, contrast: 2.5, bin: 'G', bright: 1.1 },
+  { zone: [0, 0, 1, 1], scale: 1, contrast: 1.8, bin: 'H' },
+  { zone: [0.15, 0.35, 0.7, 0.3], scale: 3, contrast: 2.5, bin: 'H', bright: 1.1 },
+];
+
+// Dessine la zone voulue, en niveaux de gris et contraste renforcé (fait à la main : marche sur tous les navigateurs)
+function prepareFrame(source, pass, canvas, ctx) {
+  const w = source.videoWidth || source.naturalWidth || source.width;
+  const h = source.videoHeight || source.naturalHeight || source.height;
+  if (!w || !h) return false;
+  const [zx, zy, zw, zh] = pass.zone;
+  const sw = w * zw;
+  const sh = h * zh;
+  const scale = Math.min(pass.scale, 2600 / sw);
+  canvas.width = Math.round(sw * scale);
+  canvas.height = Math.round(sh * scale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(source, w * zx, h * zy, sw, sh, 0, 0, canvas.width, canvas.height);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  const k = pass.contrast;
+  const b = pass.bright || 1;   // éclaircit un peu après le contraste
+  for (let i = 0; i < d.length; i += 4) {
+    const l = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+    const v = Math.max(0, Math.min(255, ((l - 128) * k + 128) * b));
+    d[i] = v; d[i + 1] = v; d[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
+  return true;
+}
+
+// Renvoie une fonction read(source, attempt) -> code | null (source = <video>, <img> ou <canvas>)
 function getBarcodeReader() {
   if (!readerPromise) {
     readerPromise = (async () => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
       if ('BarcodeDetector' in window) {
         try {
           const supported = await window.BarcodeDetector.getSupportedFormats();
           const formats = BARCODE_FORMATS.filter((f) => supported.includes(f));
           if (formats.length) {
             const detector = new window.BarcodeDetector({ formats });
-            return async (source) => (await detector.detect(source))[0]?.rawValue || null;
+            // Détecteur du navigateur (Android) : image brute une fois sur deux, image renforcée sinon ;
+            // s'il y a plusieurs codes, on prend le plus grand (le plus proche)
+            return async (source, attempt = 0) => {
+              let input = source;
+              if (attempt % 2 === 1 && prepareFrame(source, SCAN_PASSES[(attempt >> 1) % SCAN_PASSES.length], canvas, ctx)) input = canvas;
+              const found = await detector.detect(input);
+              if (!found.length) return null;
+              found.sort((a, b2) => (b2.boundingBox?.width || 0) - (a.boundingBox?.width || 0));
+              return found[0].rawValue || null;
+            };
           }
         } catch { /* on passe à ZXing */ }
       }
+
       if (!window.ZXing) await loadScript('https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js');
       const Z = window.ZXing;
       const reader = new Z.MultiFormatReader();
@@ -1236,19 +1286,13 @@ function getBarcodeReader() {
         [Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]],
         [Z.DecodeHintType.TRY_HARDER, true],
       ]));
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      return async (source) => {
-        const w = source.videoWidth || source.naturalWidth || source.width;
-        const h = source.videoHeight || source.naturalHeight || source.height;
-        if (!w || !h) return null;
-        const scale = Math.min(1, 1280 / Math.max(w, h));
-        canvas.width = Math.round(w * scale);
-        canvas.height = Math.round(h * scale);
-        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      return async (source, attempt = 0) => {
+        const pass = SCAN_PASSES[attempt % SCAN_PASSES.length];
+        if (!prepareFrame(source, pass, canvas, ctx)) return null;
+        const lum = new Z.HTMLCanvasElementLuminanceSource(canvas);
+        const binarizer = pass.bin === 'H' ? new Z.HybridBinarizer(lum) : new Z.GlobalHistogramBinarizer(lum);
         try {
-          const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
-          return reader.decode(bitmap).getText();
+          return reader.decode(new Z.BinaryBitmap(binarizer)).getText();
         } catch {
           return null;   // rien trouvé sur cette image
         } finally {
@@ -1279,7 +1323,7 @@ async function startScanner(viewId, statusEl, onCode) {
   // Premier appel async du clic : la caméra est demandée tout de suite
   const streamPromise = navigator.mediaDevices.getUserMedia({
     audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
   });
   let stream;
   try {
@@ -1298,6 +1342,7 @@ async function startScanner(viewId, statusEl, onCode) {
   box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   scan.stream = stream;
   await video.play().catch(() => {});
+  tuneCamera(stream);
   statusEl.textContent = 'Vise le code-barres dans le cadre…';
 
   let read;
@@ -1309,21 +1354,56 @@ async function startScanner(viewId, statusEl, onCode) {
     return;
   }
 
+  let attempt = 0;
+  let last = { code: null, at: 0 };
   const tick = async () => {
     if (scan.stream !== stream) return;   // arrêté entre-temps
     let code = null;
-    if (video.readyState >= 2) { try { code = await read(video); } catch { /* image suivante */ } }
+    if (video.readyState >= 2) { try { code = await read(video, attempt); } catch { /* image suivante */ } }
+    attempt += 1;
     if (scan.stream !== stream) return;
-    if (code) {
-      if (navigator.vibrate) navigator.vibrate(80);
-      stopScanner();
-      statusEl.textContent = '';
-      onCode(code);
+    if (code && validBarcode(code)) {
+      const now = Date.now();
+      if (code === last.code && now - last.at < 4000) {
+        if (navigator.vibrate) navigator.vibrate(80);
+        stopScanner();
+        statusEl.textContent = '';
+        onCode(code);
+        return;
+      }
+      last = { code, at: now };
+      attempt -= 1;                        // on confirme avec la même méthode, qui vient de marcher
+      scan.timer = setTimeout(tick, 60);   // sur l'image suivante
       return;
     }
-    scan.timer = setTimeout(tick, 200);
+    scan.timer = setTimeout(tick, 120);
   };
   tick();
+}
+
+// Réglages de la caméra quand le téléphone les propose : mise au point continue et léger zoom
+// (les gros capteurs des téléphones récents font mal la mise au point de près : zoomer laisse reculer)
+async function tuneCamera(stream) {
+  const track = stream.getVideoTracks()[0];
+  if (!track?.getCapabilities) return;
+  const caps = track.getCapabilities();
+  const advanced = [];
+  if (caps.focusMode?.includes('continuous')) advanced.push({ focusMode: 'continuous' });
+  if (caps.zoom && caps.zoom.max >= 1.5) advanced.push({ zoom: Math.min(caps.zoom.max, 1.5) });
+  for (const constraint of advanced) {
+    try { await track.applyConstraints({ advanced: [constraint] }); } catch { /* réglage refusé : tant pis */ }
+  }
+}
+
+// Un code n'est validé que s'il est lu 2 fois de suite à l'identique (évite les faux codes
+// quand le code est flou ou lu à moitié) ; EAN-13 / EAN-8 / UPC vérifiés par leur chiffre de contrôle.
+function validBarcode(code) {
+  if (!/^\d{6,14}$/.test(code)) return false;
+  if (code.length !== 12 && code.length !== 13) return true;   // EAN-8 / UPC-E : la double lecture suffit
+  const digits = code.split('').map(Number);
+  const check = digits.pop();
+  const sum = digits.reverse().reduce((t, d, i) => t + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
 }
 
 function stopScanner() {
@@ -1344,7 +1424,12 @@ async function readBarcodeFromFile(file) {
     const img = new Image();
     img.src = url;
     await img.decode();
-    return await read(img);
+    // Sur une photo on peut prendre le temps : toutes les zones, avec les 2 méthodes
+    for (let attempt = 0; attempt < SCAN_PASSES.length * 2; attempt += 1) {
+      const code = await read(img, attempt);
+      if (code && validBarcode(code)) return code;
+    }
+    return null;
   } finally {
     URL.revokeObjectURL(url);
   }
