@@ -28,6 +28,9 @@
     #FOND DÉCORATIF
     Halos flous + grille de points qui s'allume autour de la souris.
   -->
+  <!-- Fond d'écran choisi par l'utilisateur (Réglages) : remplace le fond décoratif -->
+  <div class="user-bg" data-user-bg aria-hidden="true" hidden></div>
+
   <div class="bg-fx" data-bg-fx aria-hidden="true">
     <span class="bg-blob bg-blob-1"></span>
     <span class="bg-blob bg-blob-2"></span>
@@ -509,6 +512,34 @@
           <div class="privacy-list">
             <label class="check"><input type="checkbox" name="show_weight"><span><strong>Suivi du poids</strong> : ajoute un onglet Poids (pesées avec l'heure) et une courbe dans les Stats</span></label>
             <label class="check"><input type="checkbox" name="combined_journal"><span><strong>Tout sur une page</strong> : le Journal affiche le poids en haut, les repas au milieu et l'eau en bas</span></label>
+          </div>
+
+          <h3 class="h3 section-title">Fond d'écran</h3>
+          <div class="bg-settings">
+            <figure class="bg-preview" data-bg-preview><ion-icon name="image-outline"></ion-icon></figure>
+            <div class="avatar-actions">
+              <label class="chip avatar-upload">
+                <ion-icon name="image-outline"></ion-icon>
+                <span>Choisir une image</span>
+                <input type="file" accept="image/*" data-bg-input hidden>
+              </label>
+              <button type="button" class="chip" data-bg-remove hidden>Retirer le fond</button>
+              <p class="form-status" data-bg-status role="status"></p>
+            </div>
+          </div>
+          <div class="input-wrapper bg-options" data-bg-options>
+            <label class="field"><span>Affichage</span>
+              <select name="bg_mode" class="form-input">
+                <option value="cover">Remplir : couvre l'écran, sans déformer</option>
+                <option value="contain">Ajuster : image entière visible</option>
+                <option value="stretch">Étirer : remplit tout, peut déformer</option>
+                <option value="tile">Mosaïque : image répétée</option>
+                <option value="center">Centrer : taille réelle, au milieu</option>
+              </select>
+            </label>
+            <label class="field"><span>Assombrir l'image : <span data-bg-dim-value>40 %</span></span>
+              <input type="range" name="bg_dim" min="0" max="85" step="5" class="range-input">
+            </label>
           </div>
 
           <div class="form-actions">

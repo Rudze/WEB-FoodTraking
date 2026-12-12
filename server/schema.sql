@@ -168,3 +168,9 @@ CREATE INDEX IF NOT EXISTS weight_entries_user_day ON weight_entries (user_id, d
 -- Options d'interface : onglet Poids, et Journal « tout sur une page » (poids + repas + eau)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS show_weight BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS combined_journal BOOLEAN NOT NULL DEFAULT false;
+
+-- Fond d'écran personnalisé (image + façon de l'afficher + assombrissement en %)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_image BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_updated_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_mode TEXT NOT NULL DEFAULT 'cover';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_dim INTEGER NOT NULL DEFAULT 40;

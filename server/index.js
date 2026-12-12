@@ -88,9 +88,10 @@ async function openSession(res, userId) {
 
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
-  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.combined_journal`;
+  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.combined_journal,
+  u.bg_updated_at, u.bg_mode, u.bg_dim`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, combined_journal`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, combined_journal, bg_updated_at, bg_mode, bg_dim`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -103,6 +104,10 @@ const publicUser = (u) => ({
   show_stats: u.show_stats,
   show_weight: u.show_weight,
   combined_journal: u.combined_journal,
+  // Fond d'écran : version (null = aucun), mode d'affichage, assombrissement (%)
+  bg_version: u.bg_updated_at ? new Date(u.bg_updated_at).getTime() : null,
+  bg_mode: u.bg_mode,
+  bg_dim: u.bg_dim,
   // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
   api_key: u.api_key_prefix
     ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
@@ -189,7 +194,7 @@ app.put('/api/me', auth, route(async (req, res) => {
   const { rows } = await query(
     `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5,
        share_food = $6, share_water = $7, share_recipes = $8, show_stats = $9,
-       show_weight = $10, combined_journal = $11
+       show_weight = $10, combined_journal = $11, bg_mode = $12, bg_dim = $13
      WHERE id = $1 RETURNING ${RET_USER}`,
     [
       u.id,
@@ -203,6 +208,8 @@ app.put('/api/me', auth, route(async (req, res) => {
       bool(req.body.show_stats, u.show_stats),
       bool(req.body.show_weight, u.show_weight),
       bool(req.body.combined_journal, u.combined_journal),
+      BG_MODES.includes(req.body.bg_mode) ? req.body.bg_mode : u.bg_mode,
+      Math.round(num(req.body.bg_dim, { min: 0, max: 85, fallback: u.bg_dim })),
     ],
   );
   const n = rows[0];
@@ -245,6 +252,34 @@ app.delete('/api/me/avatar', auth, route(async (req, res) => {
     [req.user.id],
   );
   res.json(publicUser(rows[0]));
+}));
+
+// Fond d'écran : image déjà réduite par le navigateur (2560 px max)
+const BG_MODES = ['cover', 'contain', 'stretch', 'tile', 'center'];
+
+app.put('/api/me/background', auth, express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '4mb' }),
+  route(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Image invalide');
+    const { rows } = await query(
+      `UPDATE users SET bg_image = $2, bg_updated_at = now() WHERE id = $1 RETURNING ${RET_USER}`,
+      [req.user.id, req.body],
+    );
+    res.json(publicUser(rows[0]));
+  }));
+
+app.delete('/api/me/background', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `UPDATE users SET bg_image = NULL, bg_updated_at = NULL WHERE id = $1 RETURNING ${RET_USER}`, [req.user.id],
+  );
+  res.json(publicUser(rows[0]));
+}));
+
+app.get('/api/me/background', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT bg_image FROM users WHERE id = $1', [req.user.id]);
+  if (!rows[0]?.bg_image) throw new HttpError(404, 'Pas de fond');
+  const buf = rows[0].bg_image;
+  const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0x52 ? 'image/webp' : 'image/jpeg';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=31536000' }).send(buf);
 }));
 
 app.get('/api/me/avatar', auth, route(async (req, res) => {

@@ -157,6 +157,7 @@ function logoutLocal() {
   document.body.classList.remove('is-loading');
   $('[data-user-name]').textContent = 'FoodTracking';
   renderAvatar();
+  renderBackground();
   showPage('connexion');
 }
 
@@ -290,6 +291,9 @@ function renderUser() {
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
   ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'combined_journal']
     .forEach((key) => { form[key].checked = Boolean(u[key]); });
+  form.bg_mode.value = u.bg_mode || 'cover';
+  form.bg_dim.value = u.bg_dim ?? 40;
+  renderBackground();
   $('[data-stats-nav]').hidden = !u.show_stats;
   applyLayout();
   renderApiKey();
@@ -1841,6 +1845,71 @@ async function cropImage(file, { aspectRatio = NaN, maxSize = 1200 } = {}) {
     cropModal.addEventListener('close', () => finish(null), opts);   // Échap ou clic sur le fond
   });
 }
+
+
+/* --- Fond d'écran du compte (Réglages) --- */
+
+const BG_STYLES = {
+  cover: { size: 'cover', repeat: 'no-repeat' },
+  contain: { size: 'contain', repeat: 'no-repeat' },
+  stretch: { size: '100% 100%', repeat: 'no-repeat' },
+  tile: { size: 'auto', repeat: 'repeat' },
+  center: { size: 'auto', repeat: 'no-repeat' },
+};
+
+// Applique le fond ; mode et assombrissement lus dans le formulaire (aperçu en direct avant d'enregistrer)
+function renderBackground() {
+  const u = state.user;
+  const layer = $('[data-user-bg]');
+  const version = u?.bg_version;
+  const form = $('[data-settings-form]');
+  const mode = BG_STYLES[form.bg_mode.value] ? form.bg_mode.value : 'cover';
+  const dim = Number(form.bg_dim.value) || 0;
+  $('[data-bg-dim-value]').textContent = `${dim} %`;
+  layer.hidden = !version;
+  $('[data-bg-fx]').hidden = Boolean(version);   // le fond décoratif s'efface derrière l'image
+  $('[data-bg-remove]').hidden = !version;
+  $('[data-bg-options]').hidden = !version;
+  const url = version ? `/api/me/background?v=${version}` : '';
+  $('[data-bg-preview]').innerHTML = version ? `<img src="${url}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
+  if (!version) return;
+  layer.style.backgroundImage = `url("${url}")`;
+  layer.style.backgroundSize = BG_STYLES[mode].size;
+  layer.style.backgroundRepeat = BG_STYLES[mode].repeat;
+  layer.style.setProperty('--bg-dim', dim / 100);
+}
+
+$('[data-settings-form]').bg_mode.addEventListener('change', renderBackground);
+$('[data-settings-form]').bg_dim.addEventListener('input', renderBackground);
+
+$('[data-bg-input]').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const status = $('[data-bg-status]');
+  status.textContent = 'Envoi…';
+  try {
+    const blob = await resizeImage(file, 2560, null);   // garde la forme de l'image, 2560 px max
+    const response = await fetch('/api/me/background', {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: blob,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Erreur ${response.status}`);
+    state.user = data;
+    renderBackground();
+    status.textContent = 'Fond enregistré ✓';
+  } catch (err) {
+    status.textContent = err.message;
+  }
+  setTimeout(() => { status.textContent = ''; }, 3000);
+});
+
+$('[data-bg-remove]').addEventListener('click', async () => {
+  try {
+    state.user = await api('/me/background', { method: 'DELETE' });
+    renderBackground();
+  } catch (err) { toast(err.message); }
+});
 
 
 /* --- Photo de profil : remplace le logo du panneau de gauche --- */
