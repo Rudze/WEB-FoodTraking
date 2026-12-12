@@ -174,3 +174,18 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_image BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_updated_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_mode TEXT NOT NULL DEFAULT 'cover';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bg_dim INTEGER NOT NULL DEFAULT 40;
+
+-- Suivis activables (Réglages > Suivis) : poids et eau, tous deux actifs par défaut
+ALTER TABLE users ADD COLUMN IF NOT EXISTS show_water BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE users ALTER COLUMN show_weight SET DEFAULT true;
+
+-- Migrations ponctuelles (exécutées une seule fois)
+CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, done_at TIMESTAMPTZ NOT NULL DEFAULT now());
+DO $$
+BEGIN
+  -- Le suivi du poids passe « actif par défaut » : on l'active pour les comptes existants
+  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'weight_default_on') THEN
+    UPDATE users SET show_weight = true;
+    INSERT INTO app_migrations (name) VALUES ('weight_default_on');
+  END IF;
+END $$;

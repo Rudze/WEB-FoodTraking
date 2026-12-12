@@ -142,7 +142,7 @@ function onLogin(user) {
   renderUser();
   const page = location.hash.slice(1);
   const pages = ['journal', 'recettes', 'communaute', 'reglages', ...(user.show_stats ? ['statistiques'] : []),
-    ...(user.combined_journal ? [] : ['eau', ...(user.show_weight ? ['poids'] : [])])];
+    ...(user.combined_journal ? [] : [...(user.show_water ? ['eau'] : []), ...(user.show_weight ? ['poids'] : [])])];
   showPage(pages.includes(page) ? page : 'journal');
   if (page === 'communaute') loadCommunity();
   if (page === 'statistiques' && user.show_stats) loadStats();
@@ -289,7 +289,7 @@ function renderUser() {
 
   const form = $('[data-settings-form]');
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
-  ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'combined_journal']
+  ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'show_water', 'combined_journal']
     .forEach((key) => { form[key].checked = Boolean(u[key]); });
   form.bg_mode.value = u.bg_mode || 'cover';
   form.bg_dim.value = u.bg_dim ?? 40;
@@ -862,15 +862,16 @@ function applyLayout() {
   if (!u) return;
   const combined = Boolean(u.combined_journal);
   $('[data-weight-nav]').hidden = !u.show_weight || combined;
-  $('[data-water-nav]').hidden = combined;
+  $('[data-water-nav]').hidden = combined || !u.show_water;
+  $('[data-side-water-item]').hidden = !u.show_water;
   const weightPanel = $('[data-weight-panel]');
   const waterPanel = $('[data-water-panel]');
   if (combined && u.show_weight) $('[data-slot-weight]').append(weightPanel);
   else $('[data-page="poids"]').append(weightPanel);
-  if (combined) $('[data-slot-water]').append(waterPanel);
+  if (combined && u.show_water) $('[data-slot-water]').append(waterPanel);
   else $('[data-page="eau"]').append(waterPanel);
   const active = $('article.active')?.dataset.page;
-  if ((active === 'eau' && combined) || (active === 'poids' && (combined || !u.show_weight))) showPage('journal');
+  if ((active === 'eau' && (combined || !u.show_water)) || (active === 'poids' && (combined || !u.show_weight))) showPage('journal');
 }
 
 
@@ -1656,7 +1657,7 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
     const form = event.target;
     const body = Object.fromEntries(new FormData(form));
     // Cases décochées : absentes du formulaire, on les envoie quand même à false
-    ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'combined_journal']
+    ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'show_water', 'combined_journal']
       .forEach((key) => { body[key] = form[key].checked; });
     body.today = toDay(new Date());   // le nouvel objectif vaut à partir d'aujourd'hui
     state.user = await api('/me', { method: 'PUT', body });
@@ -2448,7 +2449,7 @@ function renderStats() {
   $('[data-stats-kpis]').innerHTML = [
     tile('Calories par jour', cur.tracked.length ? nf(cur.kcal) : '—', 'kcal', deltaText(cur.kcal, prev.kcal, 'kcal', n)),
     tile('Protéines par jour', cur.tracked.length ? grams(cur.proteins).replace(' g', '') : '—', 'g', deltaText(cur.proteins, prev.proteins, 'g', n)),
-    tile('Eau par jour', cur.watered.length ? liters(cur.water).replace(' L', '') : '—', 'L', deltaText(cur.water, prev.water, 'L', n)),
+    state.user.show_water ? tile('Eau par jour', cur.watered.length ? liters(cur.water).replace(' L', '') : '—', 'L', deltaText(cur.water, prev.water, 'L', n)) : '',
     tile('Jours suivis', `${cur.tracked.length}/${n}`, '', `${onTarget} dans l'objectif (±10 %)`),
   ].join('');
 
@@ -2469,6 +2470,11 @@ function renderStats() {
     label: `Eau par jour, du ${shortDate(data.from)} au ${shortDate(data.to)}`,
     format: { tick: (v) => (v === 0 ? '0' : liters(v)), value: (v) => liters(v) },
   });
+
+  // Eau (si activée)
+  const showWater = Boolean(state.user.show_water);
+  $('[data-stats-water-card]').hidden = !showWater;
+  $$('[data-water-col]').forEach((el) => { el.hidden = !showWater; });
 
   // Poids (si activé) : courbe + chiffre clé
   const showW = Boolean(state.user.show_weight);
@@ -2498,7 +2504,7 @@ function renderStats() {
       <td>${d.entries ? grams(d.proteins) : '—'}</td>
       <td>${d.entries ? grams(d.carbs) : '—'}</td>
       <td>${d.entries ? grams(d.fat) : '—'}</td>
-      <td>${d.water_ml ? liters(d.water_ml) : '—'}</td>
+      ${showWater ? `<td>${d.water_ml ? liters(d.water_ml) : '—'}</td>` : ''}
       ${showW ? `<td>${wByDay[d.date] ? `${kg(wByDay[d.date])} kg` : '—'}</td>` : ''}
     </tr>`).join('');
 }

@@ -89,7 +89,7 @@
             </div>
           </li>
 
-          <li class="contact-item">
+          <li class="contact-item" data-side-water-item>
             <div class="icon-box"><ion-icon name="water-outline"></ion-icon></div>
             <div class="contact-info">
               <p class="contact-title">Eau</p>
@@ -358,7 +358,7 @@
             <div data-chart="meals"></div>
           </section>
 
-          <section class="viz-card">
+          <section class="viz-card" data-stats-water-card>
             <h3 class="viz-title">Eau par jour</h3>
             <p class="viz-sub" data-stats-water-sub></p>
             <div class="viz" data-chart="water"></div>
@@ -374,7 +374,7 @@
             <summary>Voir le tableau jour par jour</summary>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Jour</th><th>kcal</th><th>Prot.</th><th>Gluc.</th><th>Lip.</th><th>Eau</th><th data-weight-col>Poids</th></tr></thead>
+                <thead><tr><th>Jour</th><th>kcal</th><th>Prot.</th><th>Gluc.</th><th>Lip.</th><th data-water-col>Eau</th><th data-weight-col>Poids</th></tr></thead>
                 <tbody data-stats-table></tbody>
               </table>
             </div>
@@ -508,10 +508,15 @@
             <label class="check"><input type="checkbox" name="show_stats"><span><strong>Afficher l'onglet Stats</strong> : moyennes de calories, macros et eau sur 7, 30 ou 90 jours, avec graphiques</span></label>
           </div>
 
+          <h3 class="h3 section-title">Suivis</h3>
+          <div class="privacy-list">
+            <label class="check"><input type="checkbox" name="show_weight"><span><strong>Suivi du poids</strong> : onglet Poids (pesées avec l'heure) et courbe dans les Stats</span></label>
+            <label class="check"><input type="checkbox" name="show_water"><span><strong>Suivi de l'eau</strong> : onglet Eau (bouton + par bouteille) et eau dans les Stats</span></label>
+          </div>
+
           <h3 class="h3 section-title">Interface</h3>
           <div class="privacy-list">
-            <label class="check"><input type="checkbox" name="show_weight"><span><strong>Suivi du poids</strong> : ajoute un onglet Poids (pesées avec l'heure) et une courbe dans les Stats</span></label>
-            <label class="check"><input type="checkbox" name="combined_journal"><span><strong>Tout sur une page</strong> : le Journal affiche le poids en haut, les repas au milieu et l'eau en bas</span></label>
+            <label class="check"><input type="checkbox" name="combined_journal"><span><strong>Tout sur une page</strong> : le Journal affiche le poids en haut, les repas au milieu et l'eau en bas (selon les suivis actifs)</span></label>
           </div>
 
           <h3 class="h3 section-title">Fond d'écran</h3>

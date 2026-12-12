@@ -88,10 +88,10 @@ async function openSession(res, userId) {
 
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
-  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.combined_journal,
+  u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.show_water, u.combined_journal,
   u.bg_updated_at, u.bg_mode, u.bg_dim`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, combined_journal, bg_updated_at, bg_mode, bg_dim`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -103,6 +103,7 @@ const publicUser = (u) => ({
   share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes,
   show_stats: u.show_stats,
   show_weight: u.show_weight,
+  show_water: u.show_water,
   combined_journal: u.combined_journal,
   // Fond d'écran : version (null = aucun), mode d'affichage, assombrissement (%)
   bg_version: u.bg_updated_at ? new Date(u.bg_updated_at).getTime() : null,
@@ -194,7 +195,7 @@ app.put('/api/me', auth, route(async (req, res) => {
   const { rows } = await query(
     `UPDATE users SET name = $2, kcal_goal = $3, water_goal_ml = $4, water_step_ml = $5,
        share_food = $6, share_water = $7, share_recipes = $8, show_stats = $9,
-       show_weight = $10, combined_journal = $11, bg_mode = $12, bg_dim = $13
+       show_weight = $10, combined_journal = $11, bg_mode = $12, bg_dim = $13, show_water = $14
      WHERE id = $1 RETURNING ${RET_USER}`,
     [
       u.id,
@@ -210,6 +211,7 @@ app.put('/api/me', auth, route(async (req, res) => {
       bool(req.body.combined_journal, u.combined_journal),
       BG_MODES.includes(req.body.bg_mode) ? req.body.bg_mode : u.bg_mode,
       Math.round(num(req.body.bg_dim, { min: 0, max: 85, fallback: u.bg_dim })),
+      bool(req.body.show_water, u.show_water),
     ],
   );
   const n = rows[0];
