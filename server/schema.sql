@@ -153,3 +153,18 @@ CREATE TABLE IF NOT EXISTS goal_history (
 INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml)
   SELECT id, DATE '1970-01-01', kcal_goal, water_goal_ml FROM users
   ON CONFLICT DO NOTHING;
+
+-- Suivi du poids (activé dans Réglages) : une ou plusieurs pesées par jour, avec l'heure
+CREATE TABLE IF NOT EXISTS weight_entries (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day         DATE NOT NULL,
+  time        TIME NOT NULL,
+  weight_kg   NUMERIC(5, 2) NOT NULL CHECK (weight_kg > 0),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS weight_entries_user_day ON weight_entries (user_id, day);
+
+-- Options d'interface : onglet Poids, et Journal « tout sur une page » (poids + repas + eau)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS show_weight BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS combined_journal BOOLEAN NOT NULL DEFAULT false;

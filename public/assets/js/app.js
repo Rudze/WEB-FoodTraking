@@ -141,7 +141,8 @@ function onLogin(user) {
   document.body.classList.remove('is-guest', 'is-loading');
   renderUser();
   const page = location.hash.slice(1);
-  const pages = ['journal', 'eau', 'recettes', 'communaute', 'reglages', ...(user.show_stats ? ['statistiques'] : [])];
+  const pages = ['journal', 'recettes', 'communaute', 'reglages', ...(user.show_stats ? ['statistiques'] : []),
+    ...(user.combined_journal ? [] : ['eau', ...(user.show_weight ? ['poids'] : [])])];
   showPage(pages.includes(page) ? page : 'journal');
   if (page === 'communaute') loadCommunity();
   if (page === 'statistiques' && user.show_stats) loadStats();
@@ -267,6 +268,10 @@ async function loadDay() {
     state.foods = foods;
     state.water = water;
     state.dayGoal = goal;
+    if (state.user.show_weight) {
+      state.weights = await api(`/weights?day=${day}`).catch(() => null);
+      if (day === state.day) renderWeight();
+    }
     renderFoods();
     renderWater();
   } catch (err) {
@@ -283,8 +288,10 @@ function renderUser() {
 
   const form = $('[data-settings-form]');
   ['name', 'kcal_goal', 'water_goal_ml', 'water_step_ml'].forEach((key) => { form[key].value = u[key]; });
-  ['share_food', 'share_water', 'share_recipes', 'show_stats'].forEach((key) => { form[key].checked = Boolean(u[key]); });
+  ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'combined_journal']
+    .forEach((key) => { form[key].checked = Boolean(u[key]); });
   $('[data-stats-nav]').hidden = !u.show_stats;
+  applyLayout();
   renderApiKey();
 }
 
@@ -839,6 +846,87 @@ $('[data-add-form]').addEventListener('submit', async (event) => {
     if (entry.day === state.day) { state.foods.push(entry); renderFoods(); }
     foodModal.close();
     toast(`${p.name} ajouté`);
+  } catch (err) { toast(err.message); }
+});
+
+
+/* --- Disposition : onglets séparés, ou « tout sur une page » (Réglages) ---
+   Les blocs Poids et Eau sont déplacés tels quels (avec leurs boutons) dans le Journal. */
+
+function applyLayout() {
+  const u = state.user;
+  if (!u) return;
+  const combined = Boolean(u.combined_journal);
+  $('[data-weight-nav]').hidden = !u.show_weight || combined;
+  $('[data-water-nav]').hidden = combined;
+  const weightPanel = $('[data-weight-panel]');
+  const waterPanel = $('[data-water-panel]');
+  if (combined && u.show_weight) $('[data-slot-weight]').append(weightPanel);
+  else $('[data-page="poids"]').append(weightPanel);
+  if (combined) $('[data-slot-water]').append(waterPanel);
+  else $('[data-page="eau"]').append(waterPanel);
+  const active = $('article.active')?.dataset.page;
+  if ((active === 'eau' && combined) || (active === 'poids' && (combined || !u.show_weight))) showPage('journal');
+}
+
+
+/* --- Poids --- */
+
+const weightForm = $('[data-weight-form]');
+const kg = (n) => `${String(Math.round(n * 10) / 10).replace('.', ',')}`;
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+
+function renderWeight() {
+  const data = state.weights;
+  if (!data) return;
+  if (!weightForm.time.value) weightForm.time.value = nowTime();
+  $('[data-weight-last]').textContent = data.last ? kg(data.last.weight_kg) : '—';
+  let delta = '&nbsp;';
+  if (data.last) {
+    const when = data.last.day === state.day ? `à ${data.last.time.replace(':', 'h')}` : `le ${shortDate(data.last.day)}`;
+    delta = when;
+    if (data.previous) {
+      const d = data.last.weight_kg - data.previous.weight_kg;
+      delta += ` · ${d > 0 ? '+' : d < 0 ? '−' : '±'}${kg(Math.abs(d))} kg vs la pesée d'avant`;
+    }
+  }
+  $('[data-weight-delta]').innerHTML = esc(delta).replace('&amp;nbsp;', '&nbsp;');
+  $('[data-weight-list]').innerHTML = data.entries.length
+    ? [...data.entries].reverse().map((w) => `
+      <li class="entry">
+        <span class="entry-img"><ion-icon name="scale-outline"></ion-icon></span>
+        <div class="entry-info">
+          <p class="entry-name">${kg(w.weight_kg)} kg</p>
+          <p class="entry-meta">${w.time.replace(':', 'h')}</p>
+        </div>
+        <button class="icon-btn icon-btn-sm" data-weight-delete="${w.id}" aria-label="Supprimer"><ion-icon name="trash-outline"></ion-icon></button>
+      </li>`).join('')
+    : '<li class="empty">Pas de pesée ce jour-là.</li>';
+}
+
+weightForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const error = $('[data-weight-error]');
+  error.textContent = '';
+  const weight = parseNum(weightForm.weight_kg.value);
+  if (!(weight >= 20 && weight <= 400)) { error.textContent = 'Poids invalide (en kg, ex. 72,4)'; return; }
+  try {
+    await api('/weights', { method: 'POST', body: { day: state.day, time: weightForm.time.value || nowTime(), weight_kg: weight } });
+    weightForm.weight_kg.value = '';
+    weightForm.time.value = nowTime();
+    state.weights = await api(`/weights?day=${state.day}`);
+    renderWeight();
+    toast('Pesée ajoutée');
+  } catch (err) { error.textContent = err.message; }
+});
+
+$('[data-weight-list]').addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-weight-delete]');
+  if (!btn) return;
+  try {
+    await api(`/weights/${btn.dataset.weightDelete}`, { method: 'DELETE' });
+    state.weights = await api(`/weights?day=${state.day}`);
+    renderWeight();
   } catch (err) { toast(err.message); }
 });
 
@@ -1564,11 +1652,13 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
     const form = event.target;
     const body = Object.fromEntries(new FormData(form));
     // Cases décochées : absentes du formulaire, on les envoie quand même à false
-    ['share_food', 'share_water', 'share_recipes', 'show_stats'].forEach((key) => { body[key] = form[key].checked; });
+    ['share_food', 'share_water', 'share_recipes', 'show_stats', 'show_weight', 'combined_journal']
+      .forEach((key) => { body[key] = form[key].checked; });
     body.today = toDay(new Date());   // le nouvel objectif vaut à partir d'aujourd'hui
     state.user = await api('/me', { method: 'PUT', body });
     renderUser();
     state.dayGoal = await api(`/goal?day=${state.day}`).catch(() => null);
+    loadDay();   // recharge le jour (pesées si le suivi du poids vient d'être activé)
     renderFoods();
     renderWater();
     status.textContent = 'Enregistré ✓';
@@ -2141,6 +2231,67 @@ function columnChart(el, days, { key, color, goalKey, format, label }) {
   el.append(svg);
 }
 
+// --- Courbe (poids) : trait 2 px, points ≥ 8 px avec anneau, axe resserré autour des valeurs ---
+function lineChart(el, days, { color, label, format }) {
+  el.replaceChildren();
+  const pts = days.map((d, i) => ({ ...d, i })).filter((d) => d.value !== null);
+  if (!pts.length) { el.innerHTML = '<p class="viz-empty">Aucune pesée sur cette période.</p>'; return; }
+  const width = el.clientWidth || 300;
+  const height = 190;
+  const m = { l: 38, r: 44, t: 16, b: 24 };
+  const pw = width - m.l - m.r;
+  const ph = height - m.t - m.b;
+  const vals = pts.map((p) => p.value);
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  if (hi - lo < 2) { lo -= 1; hi += 1; }
+  const step = [0.5, 1, 2, 5, 10].find((st) => (hi - lo) / st <= 4) || 10;
+  lo = Math.floor(lo / step) * step;
+  hi = Math.ceil(hi / step) * step;
+  const y = (v) => m.t + ph - ((v - lo) / (hi - lo)) * ph;
+  const band = pw / days.length;
+  const x = (i) => m.l + band * i + band / 2;
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': label });
+  for (let t = lo; t <= hi + step / 2; t += step) {
+    svgEl('line', { class: 'grid', x1: m.l, x2: width - m.r, y1: y(t), y2: y(t) }, svg);
+    const tx = svgEl('text', { x: m.l - 6, y: y(t) + 3, 'text-anchor': 'end' }, svg);
+    tx.textContent = kg(t);
+  }
+  const every = days.length <= 7 ? 1 : days.length <= 31 ? 7 : 15;
+  days.forEach((d, i) => {
+    if ((days.length - 1 - i) % every !== 0) return;
+    const tx = svgEl('text', { x: x(i), y: height - 6, 'text-anchor': 'middle' }, svg);
+    tx.textContent = days.length <= 7
+      ? fromDay(d.date).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')
+      : shortDate(d.date);
+  });
+  svgEl('path', {
+    d: pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.i)},${y(p.value)}`).join(' '),
+    fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+  }, svg);
+  const surface = cssVar('--bg-box-2');
+  pts.forEach((p) => {
+    svgEl('circle', { cx: x(p.i), cy: y(p.value), r: 4, fill: color, stroke: surface, 'stroke-width': 2, class: 'bar' }, svg);
+    // Zone de survol large (24 px) autour du point
+    const hit = svgEl('circle', {
+      class: 'hit', cx: x(p.i), cy: y(p.value), r: 12, tabindex: 0,
+      'aria-label': `${longDate(p.date)} : ${format(p.value)}`,
+    }, svg);
+    hit.dataset.barTop = 0;
+    const on = () => showTip(hit, format(p.value), longDate(p.date));
+    hit.addEventListener('pointerenter', on);
+    hit.addEventListener('focus', on);
+    hit.addEventListener('pointerleave', hideTip);
+    hit.addEventListener('blur', hideTip);
+  });
+  // Étiquette directe sur le dernier point seulement
+  const last = pts[pts.length - 1];
+  const lt = svgEl('text', { class: 'goal-label', x: x(last.i) + 8, y: y(last.value) + 3 }, svg);
+  lt.textContent = format(last.value);
+  el.append(svg);
+}
+
 // --- Part des calories par macro (barre segmentée haute) ---
 function macroBar(el, avg) {
   const parts = [
@@ -2250,6 +2401,27 @@ function renderStats() {
     format: { tick: (v) => (v === 0 ? '0' : liters(v)), value: (v) => liters(v) },
   });
 
+  // Poids (si activé) : courbe + chiffre clé
+  const showW = Boolean(state.user.show_weight);
+  $('[data-stats-weight-card]').hidden = !showW;
+  $$('[data-weight-col]').forEach((el) => { el.hidden = !showW; });
+  const wByDay = Object.fromEntries((data.weights || []).map((w) => [w.date, w.weight_kg]));
+  if (showW) {
+    const ws = data.weights || [];
+    const first = ws[0];
+    const last = ws[ws.length - 1];
+    $('[data-stats-weight-sub]').textContent = ws.length
+      ? `${kg(last.weight_kg)} kg le ${shortDate(last.date)}${ws.length > 1 ? ` · ${last.weight_kg - first.weight_kg > 0 ? '+' : last.weight_kg - first.weight_kg < 0 ? '−' : '±'}${kg(Math.abs(last.weight_kg - first.weight_kg))} kg depuis le ${shortDate(first.date)}` : ''}`
+      : 'Aucune pesée sur cette période.';
+    lineChart($('[data-chart="weight"]'), data.days.map((d) => ({ date: d.date, value: wByDay[d.date] ?? null })), {
+      color: cssVar('--color-weight'),
+      label: `Poids du ${shortDate(data.from)} au ${shortDate(data.to)}`,
+      format: (v) => `${kg(v)} kg`,
+    });
+    $('[data-stats-kpis]').insertAdjacentHTML('beforeend', tile('Poids', last ? kg(last.weight_kg) : '—', 'kg',
+      ws.length > 1 ? `${last.weight_kg - first.weight_kg > 0 ? '+' : last.weight_kg - first.weight_kg < 0 ? '−' : '±'}${kg(Math.abs(last.weight_kg - first.weight_kg))} kg sur la période` : ''));
+  }
+
   $('[data-stats-table]').innerHTML = [...data.days].reverse().map((d) => `
     <tr>
       <td>${longDate(d.date)}</td>
@@ -2258,6 +2430,7 @@ function renderStats() {
       <td>${d.entries ? grams(d.carbs) : '—'}</td>
       <td>${d.entries ? grams(d.fat) : '—'}</td>
       <td>${d.water_ml ? liters(d.water_ml) : '—'}</td>
+      ${showW ? `<td>${wByDay[d.date] ? `${kg(wByDay[d.date])} kg` : '—'}</td>` : ''}
     </tr>`).join('');
 }
 

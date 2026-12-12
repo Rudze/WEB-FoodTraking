@@ -43,6 +43,7 @@
   --color-fat:      #e24d8b;   /* magenta┘                                         */
   --color-kcal:     #e76624;   /* orange : calories dans les graphiques            */
   --color-water-viz:#00a888;   /* aqua   : eau dans les graphiques                 */
+  --color-weight:   #9887ef;   /* violet : poids dans les graphiques               */
   --color-water:    hsl(205, 85%, 60%);
   --color-danger:   hsl(0, 70%, 62%);
 
@@ -835,6 +836,28 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 }
 
 .link-danger { color: var(--color-danger); }
+
+/* Blocs déplaçables (mode « tout sur une page ») : titre visible seulement dans le Journal */
+.panel-title { display: none; }
+[data-slot-weight] .panel-title, [data-slot-water] .panel-title { display: block; }
+[data-slot-weight] .panel { margin-bottom: 25px; }
+[data-slot-water] .panel { margin-top: 10px; }
+
+/* Poids */
+.weight { display: grid; gap: 18px; margin-bottom: 15px; }
+.weight-value { margin: 4px 0 2px; color: var(--text-muted); font-size: var(--fs-7); }
+.weight-value strong { color: var(--text-strong); font-size: 32px; font-weight: 600; }
+.weight-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.weight-form .form-btn { grid-column: 1 / -1; width: 100%; margin: 0; }
+.weight .form-error:empty { display: none; }
+input[type="time"].form-input { color-scheme: dark; }
+.color-weight { color: var(--color-weight); }
+
+@media (min-width: 580px) {
+  .weight { grid-template-columns: 180px 1fr; align-items: center; }
+  .weight-form { grid-template-columns: 1fr 1fr auto; }
+  .weight-form .form-btn { grid-column: auto; width: auto; }
+}
 
 /* Réglages : bouton Contribuer */
 .contribute-btn { margin-top: 12px; width: 100%; }

@@ -127,7 +127,8 @@
       <nav class="navbar">
         <ul class="navbar-list">
           <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
-          <li class="navbar-item"><button class="navbar-link" data-nav-link="eau">Eau</button></li>
+          <li class="navbar-item" data-weight-nav hidden><button class="navbar-link" data-nav-link="poids">Poids</button></li>
+          <li class="navbar-item" data-water-nav><button class="navbar-link" data-nav-link="eau">Eau</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes</button></li>
           <li class="navbar-item" data-stats-nav hidden><button class="navbar-link" data-nav-link="statistiques">Stats</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="communaute">Communauté</button></li>
@@ -185,6 +186,9 @@
           <button class="chip" data-day-today>Aujourd'hui</button>
         </div>
 
+        <!-- Mode « tout sur une page » (Réglages) : le bloc Poids vient ici, l'Eau tout en bas -->
+        <div data-slot-weight></div>
+
         <!-- Résumé calories + macros -->
         <section class="summary card">
           <div class="summary-main">
@@ -201,6 +205,8 @@
 
         <!-- Les 4 repas (remplis par app.js) -->
         <div class="meals" data-meals></div>
+
+        <div data-slot-water></div>
 
       </article>
 
@@ -219,6 +225,9 @@
           <button class="chip" data-day-today>Aujourd'hui</button>
         </div>
 
+        <!-- Bloc Eau : déplacé dans le Journal en mode « tout sur une page » -->
+        <div class="panel" data-water-panel>
+        <h3 class="h3 section-title panel-title">Eau</h3>
         <section class="water card">
 
           <div class="water-gauge" data-water-gauge style="--fill: 0%">
@@ -243,6 +252,50 @@
 
         <h3 class="h3 section-title">Historique du jour</h3>
         <ul class="entry-list" data-water-list></ul>
+        </div>
+
+      </article>
+
+
+      <!-- ===== PAGE : POIDS (activée dans Réglages) ===== -->
+      <article data-page="poids">
+
+        <header>
+          <h2 class="h2 article-title">Poids</h2>
+        </header>
+
+        <div class="day-bar" data-day-bar>
+          <button class="icon-btn" data-day-prev aria-label="Jour précédent"><ion-icon name="chevron-back"></ion-icon></button>
+          <button class="day-label" data-day-open><ion-icon name="calendar-outline"></ion-icon><span data-day-label>—</span></button>
+          <button class="icon-btn" data-day-next aria-label="Jour suivant"><ion-icon name="chevron-forward"></ion-icon></button>
+          <button class="chip" data-day-today>Aujourd'hui</button>
+        </div>
+
+        <!-- Bloc Poids : déplacé en haut du Journal en mode « tout sur une page » -->
+        <div class="panel" data-weight-panel>
+          <h3 class="h3 section-title panel-title">Poids</h3>
+          <section class="weight card">
+            <div class="weight-last">
+              <p class="kpi-label">Dernière pesée</p>
+              <p class="weight-value"><strong data-weight-last>—</strong> <small>kg</small></p>
+              <p class="kpi-delta" data-weight-delta>&nbsp;</p>
+            </div>
+            <form class="weight-form" data-weight-form>
+              <label class="field"><span>Poids (kg)</span>
+                <input type="text" inputmode="decimal" autocomplete="off" name="weight_kg" class="form-input" required placeholder="Ex. 72,4">
+              </label>
+              <label class="field"><span>Heure</span>
+                <input type="time" name="time" class="form-input" required>
+              </label>
+              <button class="form-btn" type="submit">
+                <ion-icon name="add"></ion-icon>
+                <span>Ajouter</span>
+              </button>
+            </form>
+            <p class="form-error" data-weight-error role="alert"></p>
+          </section>
+          <ul class="entry-list" data-weight-list></ul>
+        </div>
 
       </article>
 
@@ -308,11 +361,17 @@
             <div class="viz" data-chart="water"></div>
           </section>
 
+          <section class="viz-card" data-stats-weight-card hidden>
+            <h3 class="viz-title">Poids</h3>
+            <p class="viz-sub" data-stats-weight-sub></p>
+            <div class="viz" data-chart="weight"></div>
+          </section>
+
           <details class="stats-table">
             <summary>Voir le tableau jour par jour</summary>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Jour</th><th>kcal</th><th>Prot.</th><th>Gluc.</th><th>Lip.</th><th>Eau</th></tr></thead>
+                <thead><tr><th>Jour</th><th>kcal</th><th>Prot.</th><th>Gluc.</th><th>Lip.</th><th>Eau</th><th data-weight-col>Poids</th></tr></thead>
                 <tbody data-stats-table></tbody>
               </table>
             </div>
@@ -444,6 +503,12 @@
           <h3 class="h3 section-title">Statistiques</h3>
           <div class="privacy-list">
             <label class="check"><input type="checkbox" name="show_stats"><span><strong>Afficher l'onglet Stats</strong> : moyennes de calories, macros et eau sur 7, 30 ou 90 jours, avec graphiques</span></label>
+          </div>
+
+          <h3 class="h3 section-title">Interface</h3>
+          <div class="privacy-list">
+            <label class="check"><input type="checkbox" name="show_weight"><span><strong>Suivi du poids</strong> : ajoute un onglet Poids (pesées avec l'heure) et une courbe dans les Stats</span></label>
+            <label class="check"><input type="checkbox" name="combined_journal"><span><strong>Tout sur une page</strong> : le Journal affiche le poids en haut, les repas au milieu et l'eau en bas</span></label>
           </div>
 
           <div class="form-actions">
