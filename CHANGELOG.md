@@ -1,3 +1,9 @@
+## [1.0.22](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.21...v1.0.22) (2026-12-12)
+
+### Bug Fixes
+
+* custom background image per account ([343a6ff](https://github.com/Rudze/WEB-FoodTraking/commit/343a6ff27ac8acdd30b7d95ef873652e2dbdcd72))
+
 ## [1.0.21](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.20...v1.0.21) (2026-12-12)
 
 ### Bug Fixes
