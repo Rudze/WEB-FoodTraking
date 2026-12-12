@@ -449,10 +449,17 @@ function cleanProduct(p) {
 }
 
 async function offFetch(url) {
-  const response = await fetch(url, {
-    headers: { 'User-Agent': OFF_UA },
-    signal: AbortSignal.timeout(10000),
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { 'User-Agent': OFF_UA },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) {
+    // Réseau / DNS / délai dépassé : message clair plutôt qu'« Erreur serveur »
+    console.error('Open Food Facts injoignable :', err.cause?.code || err.name, url.split('?')[0]);
+    throw new HttpError(502, 'Open Food Facts est injoignable pour le moment, réessaie dans un instant');
+  }
   if (response.status === 404) return null;
   if (!response.ok) throw new HttpError(502, 'Open Food Facts ne répond pas');
   return response.json();
