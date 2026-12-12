@@ -258,13 +258,15 @@ async function loadDay() {
   const day = state.day;
   $$('[data-day-label]').forEach((el) => { el.textContent = dayLabel(day); });
   try {
-    const [foods, water] = await Promise.all([
+    const [foods, water, goal] = await Promise.all([
       api(`/foods?day=${day}`),
       api(`/water?day=${day}`),
+      api(`/goal?day=${day}`),   // l'objectif en vigueur ce jour-là (un changement ne touche pas le passé)
     ]);
     if (day !== state.day) return;   // l'utilisateur a changé de jour entre-temps
     state.foods = foods;
     state.water = water;
+    state.dayGoal = goal;
     renderFoods();
     renderWater();
   } catch (err) {
@@ -323,14 +325,17 @@ function renderSidebar() {
   const t = totals();
   const water = state.water.reduce((s, w) => s + w.amount_ml, 0);
   $('[data-side-day]').textContent = dayLabel(state.day);
-  $('[data-side-kcal]').textContent = `${round(t.kcal)} / ${state.user.kcal_goal} kcal`;
-  $('[data-side-water]').textContent = `${liters(water)} / ${liters(state.user.water_goal_ml)}`;
+  $('[data-side-kcal]').textContent = `${round(t.kcal)} / ${dayGoal().kcal} kcal`;
+  $('[data-side-water]').textContent = `${liters(water)} / ${liters(dayGoal().water_ml)}`;
   $('[data-side-macros]').textContent = `${round(t.proteins)} · ${round(t.carbs)} · ${round(t.fat)} g`;
 }
 
+// Objectif du jour affiché (avant le 1er chargement : celui du profil)
+const dayGoal = () => state.dayGoal || { kcal: state.user.kcal_goal, water_ml: state.user.water_goal_ml };
+
 function renderFoods() {
   const t = totals();
-  const goal = state.user.kcal_goal;
+  const goal = dayGoal().kcal;
   const left = goal - round(t.kcal);
 
   $('[data-kcal-total]').textContent = round(t.kcal);
@@ -362,6 +367,7 @@ function renderFoods() {
           <div class="icon-box"><ion-icon name="${meal.icon}"></ion-icon></div>
           <h3 class="h4">${meal.label}</h3>
           ${mealTotals(items)}
+          ${items.length ? `<button class="icon-btn icon-btn-sm" data-meal-recipe="${meal.id}" aria-label="Enregistrer ce repas en recette" title="Enregistrer en recette"><ion-icon name="book-outline"></ion-icon></button>` : ''}
         </header>
         ${rows ? `<ul class="entry-list">${rows}</ul>` : ''}
         <button class="add-btn" data-add-meal="${meal.id}"><ion-icon name="add"></ion-icon><span>Ajouter un aliment</span></button>
@@ -377,6 +383,16 @@ $('[data-meals]').addEventListener('click', async (event) => {
   const edit = event.target.closest('[data-food-edit]');
 
   if (add) openFoodModal(add.dataset.addMeal);
+
+  // Repas -> recette : ouvre l'éditeur avec les aliments du repas et leurs quantités
+  const toRecipe = event.target.closest('[data-meal-recipe]');
+  if (toRecipe) {
+    const meal = toRecipe.dataset.mealRecipe;
+    const items = state.foods.filter((f) => f.meal === meal).map((f) => ({ ...productFields(f), quantity_g: f.quantity_g }));
+    const when = fromDay(state.day).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+    openRecipeEditor({ id: null, name: `${MEAL_LABELS[meal]} du ${when}`, description: '', items });
+    recipeForm.name.select();
+  }
 
   if (del) {
     const id = Number(del.dataset.foodDelete);
@@ -1101,8 +1117,8 @@ function openRecipeEditor(recipe = null) {
   recipeForm.reset();
   recipeForm.name.value = recipe?.name ?? '';
   recipeForm.description.value = recipe?.description ?? '';
-  $('[data-recipe-title]').textContent = recipe ? 'Modifier la recette' : 'Nouvelle recette';
-  $('[data-recipe-delete]').hidden = !recipe;
+  $('[data-recipe-title]').textContent = editor.id ? 'Modifier la recette' : 'Nouvelle recette';
+  $('[data-recipe-delete]').hidden = !editor.id;
   $('[data-recipe-error]').textContent = '';
   setEditorPhoto(editor.image_version ? `/api/recipes/${editor.id}/image?v=${editor.image_version}` : null);
   renderEditorItems();
@@ -1489,7 +1505,7 @@ $$('[data-scan-photo]').forEach((input) => input.addEventListener('change', asyn
 
 function renderWater() {
   const total = state.water.reduce((s, w) => s + w.amount_ml, 0);
-  const goal = state.user.water_goal_ml;
+  const goal = dayGoal().water_ml;
 
   $('[data-water-total]').textContent = liters(total);
   $('[data-water-goal]').textContent = liters(goal);
@@ -1549,8 +1565,10 @@ $('[data-settings-form]').addEventListener('submit', async (event) => {
     const body = Object.fromEntries(new FormData(form));
     // Cases décochées : absentes du formulaire, on les envoie quand même à false
     ['share_food', 'share_water', 'share_recipes', 'show_stats'].forEach((key) => { body[key] = form[key].checked; });
+    body.today = toDay(new Date());   // le nouvel objectif vaut à partir d'aujourd'hui
     state.user = await api('/me', { method: 'PUT', body });
     renderUser();
+    state.dayGoal = await api(`/goal?day=${state.day}`).catch(() => null);
     renderFoods();
     renderWater();
     status.textContent = 'Enregistré ✓';
@@ -2046,7 +2064,9 @@ function showTip(target, value, label) {
 const hideTip = () => { vizTip.hidden = true; };
 
 // --- Histogramme vertical, une série + trait d'objectif ---
-function columnChart(el, days, { key, color, goal, format, label }) {
+function columnChart(el, days, { key, color, goalKey, format, label }) {
+  const goals = days.map((d) => d[goalKey]);
+  const goal = Math.max(...goals);
   el.replaceChildren();
   const width = el.clientWidth || 300;
   const height = 190;
@@ -2106,10 +2126,17 @@ function columnChart(el, days, { key, color, goal, format, label }) {
     }, svg);
   });
 
+  // Trait d'objectif en escalier : chaque jour garde l'objectif qu'il avait
   if (goal) {
-    svgEl('line', { class: 'goal', x1: m.l, x2: width - m.r, y1: y(goal), y2: y(goal) }, svg);
-    const gl = svgEl('text', { class: 'goal-label', x: width - m.r, y: y(goal) - 5, 'text-anchor': 'end' }, svg);
-    gl.textContent = `objectif ${format.tick(goal)}`;
+    let d = '';
+    goals.forEach((g, i) => {
+      const x0 = m.l + band * i;
+      d += `${i === 0 ? 'M' : 'L'}${x0},${y(g)} L${x0 + band},${y(g)} `;
+    });
+    svgEl('path', { class: 'goal', d, fill: 'none' }, svg);
+    const last = goals[goals.length - 1];
+    const gl = svgEl('text', { class: 'goal-label', x: width - m.r, y: y(last) - 5, 'text-anchor': 'end' }, svg);
+    gl.textContent = `objectif ${format.tick(last)}`;
   }
   el.append(svg);
 }
@@ -2188,8 +2215,7 @@ function renderStats() {
   const n = data.days.length;
   const cur = statsSummary(data.days);
   const prev = statsSummary(data.previous.days);
-  const goal = data.goals.kcal;
-  const onTarget = cur.tracked.filter((d) => Math.abs(d.kcal - goal) <= goal * 0.1).length;
+  const onTarget = cur.tracked.filter((d) => Math.abs(d.kcal - d.kcal_goal) <= d.kcal_goal * 0.1).length;
 
   $('[data-stats-period]').textContent = `du ${shortDate(data.from)} au ${shortDate(data.to)}`;
 
@@ -2207,19 +2233,19 @@ function renderStats() {
   ].join('');
 
   $('[data-stats-kcal-sub]').textContent = cur.tracked.length
-    ? `Moyenne ${nf(cur.kcal)} kcal sur ${cur.tracked.length} jour(s) suivi(s) · objectif ${nf(goal)} kcal (trait).`
-    : `Objectif ${nf(goal)} kcal (trait).`;
-  $('[data-stats-water-sub]').textContent = `Objectif ${liters(data.goals.water_ml)} par jour (trait).`;
+    ? `Moyenne ${nf(cur.kcal)} kcal sur ${cur.tracked.length} jour(s) suivi(s) · objectif de chaque jour en trait.`
+    : 'Objectif de chaque jour en trait.';
+  $('[data-stats-water-sub]').textContent = 'Objectif de chaque jour en trait.';
 
   columnChart($('[data-chart="kcal"]'), data.days, {
-    key: 'kcal', color: cssVar('--color-kcal'), goal,
+    key: 'kcal', color: cssVar('--color-kcal'), goalKey: 'kcal_goal',
     label: `Calories par jour, du ${shortDate(data.from)} au ${shortDate(data.to)}`,
     format: { tick: (v) => nf(v), value: (v) => `${nf(v)} kcal` },
   });
   macroBar($('[data-chart="macros"]'), cur);
   mealBars($('[data-chart="meals"]'), data.meals);
   columnChart($('[data-chart="water"]'), data.days, {
-    key: 'water_ml', color: cssVar('--color-water-viz'), goal: data.goals.water_ml,
+    key: 'water_ml', color: cssVar('--color-water-viz'), goalKey: 'water_goal_ml',
     label: `Eau par jour, du ${shortDate(data.from)} au ${shortDate(data.to)}`,
     format: { tick: (v) => (v === 0 ? '0' : liters(v)), value: (v) => liters(v) },
   });

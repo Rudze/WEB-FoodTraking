@@ -139,3 +139,17 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS show_stats BOOLEAN NOT NULL DEFAULT f
 
 -- Recettes : description / étapes de préparation et de cuisson
 ALTER TABLE recipes ADD COLUMN IF NOT EXISTS description TEXT;
+
+-- Historique des objectifs : un changement s'applique à partir du jour où il est fait,
+-- les jours passés gardent l'objectif qu'ils avaient. Ligne « 1970-01-01 » = objectif de départ.
+CREATE TABLE IF NOT EXISTS goal_history (
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_day       DATE NOT NULL,
+  kcal_goal      INTEGER NOT NULL,
+  water_goal_ml  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, from_day)
+);
+
+INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml)
+  SELECT id, DATE '1970-01-01', kcal_goal, water_goal_ml FROM users
+  ON CONFLICT DO NOTHING;

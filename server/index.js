@@ -153,6 +153,11 @@ app.post('/api/auth/register', rateLimit, route(async (req, res) => {
     [email, name, await hashPassword(password)],
   );
   if (!rows[0]) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail');
+  await query(
+    `INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml) VALUES ($1, DATE '1970-01-01', $2, $3)
+     ON CONFLICT DO NOTHING`,
+    [rows[0].id, rows[0].kcal_goal, rows[0].water_goal_ml],
+  );
   await openSession(res, rows[0].id);
   res.status(201).json(publicUser(rows[0]));
 }));
@@ -195,7 +200,24 @@ app.put('/api/me', auth, route(async (req, res) => {
       bool(req.body.show_stats, u.show_stats),
     ],
   );
-  res.json(publicUser(rows[0]));
+  const n = rows[0];
+  if (n.kcal_goal !== u.kcal_goal || n.water_goal_ml !== u.water_goal_ml) {
+    // Nouvel objectif à partir d'aujourd'hui (jour du téléphone, sinon Paris) ; le passé garde l'ancien
+    const today = isDay(req.body.today) ? req.body.today : todayParis();
+    await query(
+      `INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml) VALUES ($1, DATE '1970-01-01', $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [u.id, u.kcal_goal, u.water_goal_ml],
+    );
+    await query(
+      `INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, from_day) DO UPDATE SET kcal_goal = EXCLUDED.kcal_goal, water_goal_ml = EXCLUDED.water_goal_ml`,
+      [u.id, today, n.kcal_goal, n.water_goal_ml],
+    );
+    // Les objectifs déjà prévus pour plus tard (changement fait depuis un autre fuseau) suivent aussi
+    await query('DELETE FROM goal_history WHERE user_id = $1 AND from_day > $2', [u.id, today]);
+  }
+  res.json(publicUser(n));
 }));
 
 
@@ -299,6 +321,23 @@ function quickValues(b) {
     fat: num(b.fat, { fallback: 0, max: 2000 }),
   };
 }
+
+// Objectif en vigueur un jour donné (le plus récent changement fait ce jour-là ou avant)
+async function goalsFor(userId, day) {
+  const { rows } = await query(
+    `SELECT kcal_goal, water_goal_ml FROM goal_history WHERE user_id = $1 AND from_day <= $2
+     ORDER BY from_day DESC LIMIT 1`,
+    [userId, day],
+  );
+  if (rows[0]) return { kcal: rows[0].kcal_goal, water_ml: rows[0].water_goal_ml };
+  const u = await query('SELECT kcal_goal, water_goal_ml FROM users WHERE id = $1', [userId]);
+  return { kcal: u.rows[0].kcal_goal, water_ml: u.rows[0].water_goal_ml };
+}
+
+app.get('/api/goal', auth, route(async (req, res) => {
+  if (!isDay(req.query.day)) throw new HttpError(400, 'Jour invalide');
+  res.json(await goalsFor(req.user.id, req.query.day));
+}));
 
 app.post('/api/foods', auth, route(async (req, res) => {
   checkDayMeal(req.body);
@@ -981,7 +1020,7 @@ app.get('/api/v1/day', apiKeyAuth, route(async (req, res) => {
   res.json({
     date: day,
     user: u.name,
-    goals: { kcal: u.kcal_goal, water_ml: u.water_goal_ml },
+    goals: await goalsFor(u.id, day),
     totals: { ...rounded(sum(foods.rows)), water_ml: Number(water.rows[0].ml) },
     meals: Object.fromEntries(MEALS.map((m) => {
       const list = foods.rows.filter((f) => f.meal === m);
@@ -1003,8 +1042,14 @@ async function dailyTotals(userId, from, to) {
   const { rows } = await query(
     `SELECT d::date AS day,
             COALESCE(f.kcal, 0) AS kcal, COALESCE(f.p, 0) AS p, COALESCE(f.c, 0) AS c, COALESCE(f.l, 0) AS l,
-            COALESCE(f.n, 0) AS n, COALESCE(w.ml, 0) AS ml
+            COALESCE(f.n, 0) AS n, COALESCE(w.ml, 0) AS ml,
+            COALESCE(g.kcal_goal, u.kcal_goal) AS kcal_goal, COALESCE(g.water_goal_ml, u.water_goal_ml) AS water_goal_ml
      FROM generate_series($2::date, $3::date, interval '1 day') d
+     JOIN users u ON u.id = $1
+     LEFT JOIN LATERAL (
+       SELECT kcal_goal, water_goal_ml FROM goal_history
+       WHERE user_id = $1 AND from_day <= d::date ORDER BY from_day DESC LIMIT 1
+     ) g ON true
      LEFT JOIN (
        SELECT day, SUM(quantity_g * kcal_100g / 100) AS kcal, SUM(quantity_g * proteins_100g / 100) AS p,
               SUM(quantity_g * carbs_100g / 100) AS c, SUM(quantity_g * fat_100g / 100) AS l, COUNT(*) AS n
@@ -1024,6 +1069,8 @@ async function dailyTotals(userId, from, to) {
     fat: Number(r.l),
     entries: Number(r.n),
     water_ml: Number(r.ml),
+    kcal_goal: r.kcal_goal,
+    water_goal_ml: r.water_goal_ml,
   }));
 }
 
@@ -1045,6 +1092,8 @@ app.get('/api/v1/days', apiKeyAuth, route(async (req, res) => {
       carbs_g: r1(r.carbs),
       fat_g: r1(r.fat),
       water_ml: r.water_ml,
+      goal_kcal: r.kcal_goal,
+      goal_water_ml: r.water_goal_ml,
     })),
   });
 }));
