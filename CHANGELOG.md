@@ -1,3 +1,9 @@
+## [1.0.17](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.16...v1.0.17) (2026-12-12)
+
+### Bug Fixes
+
+* more reliable barcode scanning ([a6fb65d](https://github.com/Rudze/WEB-FoodTraking/commit/a6fb65d17d9c6543b185decd499099ae1da66c7b))
+
 ## [1.0.16](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.15...v1.0.16) (2026-12-12)
 
 ### Bug Fixes
