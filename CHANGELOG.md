@@ -1,3 +1,9 @@
+## [1.0.18](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.17...v1.0.18) (2026-12-12)
+
+### Bug Fixes
+
+* preparation and cooking description on recipes ([ef975a4](https://github.com/Rudze/WEB-FoodTraking/commit/ef975a45d287b6d9e8a5eec0e870dd78537d203b))
+
 ## [1.0.17](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.16...v1.0.17) (2026-12-12)
 
 ### Bug Fixes
