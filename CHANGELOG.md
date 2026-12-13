@@ -1,3 +1,9 @@
+## [1.0.27](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.26...v1.0.27) (2026-12-13)
+
+### Bug Fixes
+
+* profile switcher next to the name, admin mode ([a6cbdb1](https://github.com/Rudze/WEB-FoodTraking/commit/a6cbdb1d9cf8f26f265a58e72aede17eb8ca82f8))
+
 ## [1.0.26](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.25...v1.0.26) (2026-12-13)
 
 ### Bug Fixes
