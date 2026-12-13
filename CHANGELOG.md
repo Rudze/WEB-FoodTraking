@@ -1,3 +1,9 @@
+## [1.0.31](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.30...v1.0.31) (2026-12-13)
+
+### Bug Fixes
+
+* admins can change an account's sharing (journal, water, recipes) ([9a304c4](https://github.com/Rudze/WEB-FoodTraking/commit/9a304c486d171a2731305d6e4fa665671cc9f554))
+
 ## [1.0.30](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.29...v1.0.30) (2026-12-13)
 
 ### Bug Fixes
