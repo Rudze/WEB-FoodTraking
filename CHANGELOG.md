@@ -1,3 +1,9 @@
+## [1.0.26](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.25...v1.0.26) (2026-12-13)
+
+### Bug Fixes
+
+* community recipes browser with search and tag filters ([128f1a0](https://github.com/Rudze/WEB-FoodTraking/commit/128f1a0928573316b6e2711695c8521e988b6086))
+
 ## [1.0.25](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.24...v1.0.25) (2026-12-13)
 
 ### Bug Fixes
