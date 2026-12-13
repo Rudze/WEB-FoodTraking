@@ -1116,6 +1116,37 @@ const recipeImage = (r) => (r.image_version
 
 const sumKcal = (items) => items.reduce((s, i) => s + nutrition(i).kcal, 0);
 
+// Totaux complets d'une liste d'aliments (recette)
+function sumMacros(items) {
+  return items.reduce((t, i) => {
+    const n = nutrition(i);
+    return { kcal: t.kcal + n.kcal, proteins: t.proteins + n.proteins, carbs: t.carbs + n.carbs, fat: t.fat + n.fat };
+  }, { kcal: 0, proteins: 0, carbs: 0, fat: 0 });
+}
+
+// Bloc « Total » : calories + les 3 macros (même style que le résumé du Journal)
+function macroTotals(items) {
+  if (!items.length) return '';
+  const t = sumMacros(items);
+  return `
+    <p class="recipe-total-title">Total de la recette</p>
+    <ul class="macros macros-preview">
+      <li class="macro"><span>Calories</span><strong>${round(t.kcal)} kcal</strong></li>
+      <li class="macro macro-protein"><span>Protéines</span><strong>${grams(t.proteins)}</strong></li>
+      <li class="macro macro-carbs"><span>Glucides</span><strong>${grams(t.carbs)}</strong></li>
+      <li class="macro macro-fat"><span>Lipides</span><strong>${grams(t.fat)}</strong></li>
+    </ul>`;
+}
+
+// Ligne compacte pour les cartes : kcal en gras + macros avec une pastille de couleur (le texte reste neutre)
+function macroLine(items) {
+  const t = sumMacros(items);
+  return `<span class="card-macros"><b>${round(t.kcal)} kcal</b>`
+    + `<span><i class="dot dot-protein"></i>P ${grams(t.proteins)}</span>`
+    + `<span><i class="dot dot-carbs"></i>G ${grams(t.carbs)}</span>`
+    + `<span><i class="dot dot-fat"></i>L ${grams(t.fat)}</span></span>`;
+}
+
 async function loadRecipes() {
   try { state.recipes = await api('/recipes'); } catch { state.recipes = []; }
   renderRecipePage();
@@ -1129,7 +1160,7 @@ function renderRecipePicks() {
           <span class="entry-img recipe-thumb">${recipeImage(r)}</span>
           <span class="entry-info">
             <span class="entry-name">${esc(r.name)}</span>
-            <span class="entry-meta">${r.items.length} aliment(s) · modifier avant d'ajouter</span>
+            <span class="entry-meta">${(() => { const t = sumMacros(r.items); return `P ${grams(t.proteins)} · G ${grams(t.carbs)} · L ${grams(t.fat)}`; })()}</span>
           </span>
           <span class="entry-kcal">${round(sumKcal(r.items))} kcal</span>
         </button>
@@ -1185,7 +1216,7 @@ function qtyRows(items, prefix) {
 function renderRecipeDraft() {
   const items = recipeDraft.items;
   $('[data-recipe-pick-items]').innerHTML = items.length ? qtyRows(items, 'draft') : '<li class="empty">Plus aucun aliment.</li>';
-  $('[data-recipe-pick-total]').textContent = `Total : ${round(sumKcal(items))} kcal`;
+  $('[data-recipe-pick-total]').innerHTML = macroTotals(items);
   $('[data-recipe-pick-add]').disabled = items.length === 0;
 }
 
@@ -1194,7 +1225,7 @@ $('[data-recipe-pick-items]').addEventListener('input', (event) => {
   if (idx === undefined) return;
   recipeDraft.items[idx].quantity_g = parseNum(event.target.value) || 0;
   event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(recipeDraft.items[idx]).kcal)} kcal`;
-  $('[data-recipe-pick-total]').textContent = `Total : ${round(sumKcal(recipeDraft.items))} kcal`;
+  $('[data-recipe-pick-total]').innerHTML = macroTotals(recipeDraft.items.filter((i) => i.quantity_g > 0));
 });
 
 $('[data-recipe-pick-items]').addEventListener('click', (event) => {
@@ -1248,7 +1279,8 @@ function recipeCard(r, attr, extra = '') {
         <figure class="recipe-card-img">${recipeImage(r)}</figure>
         <span class="recipe-card-body">
           <span class="h4 recipe-card-title">${esc(r.name)}</span>
-          <span class="entry-meta">${extra}${r.items.length} aliment(s) · ${round(sumKcal(r.items))} kcal</span>
+          <span class="entry-meta">${extra}${r.items.length} aliment${r.items.length > 1 ? 's' : ''}</span>
+          ${macroLine(r.items)}
           ${tagsLine(r.tags)}
         </span>
       </button>
@@ -1400,7 +1432,7 @@ function renderEditorItems() {
   $('[data-recipe-items]').innerHTML = editor.items.length
     ? qtyRows(editor.items, 'edit')
     : '<li class="empty">Ajoute les aliments de la recette avec leur quantité.</li>';
-  $('[data-recipe-total]').textContent = editor.items.length ? `Total : ${round(sumKcal(editor.items))} kcal` : '';
+  $('[data-recipe-total]').innerHTML = macroTotals(editor.items.filter((i) => i.quantity_g > 0));
 }
 
 $('[data-recipe-new]').addEventListener('click', () => openRecipeEditor());
@@ -1417,7 +1449,7 @@ $('[data-recipe-items]').addEventListener('input', (event) => {
   if (idx === undefined) return;
   editor.items[idx].quantity_g = parseNum(event.target.value) || 0;
   event.target.closest('.entry').querySelector('.entry-meta').textContent = `${round(nutrition(editor.items[idx]).kcal)} kcal`;
-  $('[data-recipe-total]').textContent = `Total : ${round(sumKcal(editor.items))} kcal`;
+  $('[data-recipe-total]').innerHTML = macroTotals(editor.items.filter((i) => i.quantity_g > 0));
 });
 
 $('[data-recipe-items]').addEventListener('click', (event) => {
@@ -2462,11 +2494,11 @@ function openRecipeView(r, authorName) {
       ${i.image_url ? `<img class="entry-img" src="${esc(i.image_url)}" alt="" loading="lazy">` : '<span class="entry-img"><ion-icon name="fast-food-outline"></ion-icon></span>'}
       <div class="entry-info">
         <p class="entry-name">${esc(i.name)}</p>
-        <p class="entry-meta">${grams(i.quantity_g)}</p>
+        <p class="entry-meta">${grams(i.quantity_g)} · P ${grams(nutrition(i).proteins)} · G ${grams(nutrition(i).carbs)} · L ${grams(nutrition(i).fat)}</p>
       </div>
       <p class="entry-kcal">${round(nutrition(i).kcal)} kcal</p>
     </li>`).join('');
-  $('[data-recipe-view-total]').textContent = `Total : ${round(sumKcal(r.items))} kcal`;
+  $('[data-recipe-view-total]').innerHTML = macroTotals(r.items);
   recipeView.showModal();
 }
 
