@@ -1603,10 +1603,19 @@ function renderWater() {
   const total = state.water.reduce((s, w) => s + w.amount_ml, 0);
   const goal = dayGoal().water_ml;
 
-  $('[data-water-total]').textContent = liters(total);
-  $('[data-water-goal]').textContent = liters(goal);
-  $('[data-water-gauge]').style.setProperty('--fill', `${Math.min(100, (total / goal) * 100)}%`);
+  const fill = `${Math.min(100, (total / goal) * 100)}%`;
+  $$('[data-water-total]').forEach((el) => { el.textContent = liters(total); });
+  $$('[data-water-goal]').forEach((el) => { el.textContent = liters(goal); });
+  $('[data-water-gauge]').style.setProperty('--fill', fill);
   $('[data-water-gauge]').classList.toggle('done', total >= goal);
+  // Version compacte : barre + résumé « 3 ajouts · dernier à 18h37 »
+  const card = $('[data-water-panel] .water');
+  card.style.setProperty('--fill', fill);
+  card.classList.toggle('done', total >= goal);
+  const lastAdd = state.water[state.water.length - 1];
+  $('[data-water-last]').textContent = lastAdd
+    ? `${state.water.length} ajout${state.water.length > 1 ? 's' : ''} · dernier à ${new Date(lastAdd.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h')}`
+    : 'Rien de bu pour l\'instant';
 
   $('[data-water-list]').innerHTML = state.water.length
     ? [...state.water].reverse().map((w) => `

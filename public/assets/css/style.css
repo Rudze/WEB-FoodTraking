@@ -838,6 +838,64 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* --- Eau, version compacte : seulement dans le Journal « tout sur une page » --- */
+.water-mini-head, .water-mini-bar { display: none; }
+
+[data-slot-water] .water {
+  grid-template-columns: 1fr auto;
+  justify-items: stretch;
+  align-items: center;
+  gap: 14px 16px;
+  padding: 16px 18px;
+}
+
+[data-slot-water] .water-gauge,
+[data-slot-water] .water-hint,
+[data-slot-water] .panel > .section-title:not(.panel-title),
+[data-slot-water] [data-water-list] { display: none; }
+
+[data-slot-water] .water-mini-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.water-mini-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  color: var(--color-water);
+  font-size: 20px;
+  background: var(--bg-tag);
+  border-radius: 50%;
+}
+.water-mini-text { color: var(--text-muted); font-size: var(--fs-7); }
+.water-mini-text strong { color: var(--text-strong); font-size: 22px; font-weight: 600; }
+.water-mini-text span { display: inline; }
+.water-mini-head > div { min-width: 0; }   /* laisse la ligne « dernier à… » se couper au lieu de passer sous les boutons */
+.water-mini-last { color: var(--text-muted); font-size: var(--fs-8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+[data-slot-water] .water-mini-bar {
+  display: block;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 8px;
+  background: var(--bg-tag);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.water-mini-bar span {
+  display: block;
+  width: var(--fill, 0%);
+  height: 100%;
+  background: var(--color-water);
+  border-radius: inherit;
+  transition: width var(--transition-2);
+}
+[data-slot-water] .water.done .water-mini-icon { color: var(--bg-page); background: var(--color-water); }
+
+[data-slot-water] .water-actions { gap: 10px; }
+[data-slot-water] .icon-btn-lg { width: 40px; height: 40px; font-size: 20px; }
+[data-slot-water] .water-add { padding: 9px 18px; font-size: var(--fs-6); }
+[data-slot-water] .water-add ion-icon { font-size: 18px; }
+
 /* Couleur des boîtes (Personnalisation) */
 .box-color-field { margin-bottom: 18px; }
 .box-colors { display: flex; flex-wrap: wrap; gap: 10px; }

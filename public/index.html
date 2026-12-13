@@ -233,6 +233,16 @@
         <h3 class="h3 section-title panel-title">Eau</h3>
         <section class="water card">
 
+          <!-- Version compacte (dans le Journal « tout sur une page ») : une ligne + une barre -->
+          <div class="water-mini-head">
+            <span class="water-mini-icon"><ion-icon name="water"></ion-icon></span>
+            <div>
+              <p class="water-mini-text"><strong data-water-total>0 L</strong> <span>/ <span data-water-goal>2 L</span></span></p>
+              <p class="water-mini-last" data-water-last></p>
+            </div>
+          </div>
+          <div class="water-mini-bar" aria-hidden="true"><span></span></div>
+
           <div class="water-gauge" data-water-gauge style="--fill: 0%">
             <div class="water-fill"></div>
             <div class="water-text">
