@@ -148,6 +148,7 @@ function onLogin(user) {
   loadDay();
   loadFavorites();
   loadRecipes();
+  checkNewRecipes();
 }
 
 function logoutLocal() {
@@ -1281,8 +1282,29 @@ function refreshRecipes() {
   else loadCommunityRecipes(true);
 }
 
+// --- Point rouge « nouvelles recettes » : vérifié à l'ouverture, toutes les 2 min et au retour sur l'onglet du navigateur ---
+async function checkNewRecipes() {
+  if (!state.user) return;
+  try {
+    const { unread } = await api('/community/recipes/unread');
+    // Déjà sur l'onglet Communauté : rien à signaler, on marque comme vu
+    const onCommunity = recipeFilter.tab === 'community' && $('[data-page="recettes"]').classList.contains('active');
+    if (unread && onCommunity) { markRecipesSeen(); return; }
+    $$('[data-recipes-dot]').forEach((dot) => { dot.hidden = !unread; });
+  } catch { /* pas grave */ }
+}
+
+function markRecipesSeen() {
+  $$('[data-recipes-dot]').forEach((dot) => { dot.hidden = true; });
+  api('/community/recipes/seen', { method: 'POST' }).catch(() => {});
+}
+
+setInterval(checkNewRecipes, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewRecipes(); });
+
 $$('[data-recipes-tab]').forEach((tab) => tab.addEventListener('click', () => {
   recipeFilter.tab = tab.dataset.recipesTab;
+  if (recipeFilter.tab === 'community') markRecipesSeen();
   $$('[data-recipes-tab]').forEach((t) => t.classList.toggle('active', t === tab));
   $$('[data-recipes-panel]').forEach((p) => { p.hidden = p.dataset.recipesPanel !== recipeFilter.tab; });
   refreshRecipes();

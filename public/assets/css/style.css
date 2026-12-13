@@ -838,6 +838,20 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Point rouge : nouvelles recettes dans la communauté */
+.navbar-link { position: relative; }
+.notif-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  vertical-align: super;
+  background: var(--color-danger);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg-box);
+}
+.tab .notif-dot { margin-left: 0; align-self: flex-start; }
+
 /* Prénom + flèche « changer de profil » */
 .name-row { display: flex; align-items: center; gap: 6px; }
 .name-row .name { margin-bottom: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

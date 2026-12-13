@@ -198,3 +198,6 @@ ALTER TABLE recipes ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
 
 -- Administrateurs : peuvent modifier les recettes de tous et certains réglages des comptes
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;
+
+-- Point rouge « nouvelles recettes de la communauté » : dernière visite de l'onglet
+ALTER TABLE users ADD COLUMN IF NOT EXISTS recipes_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();

@@ -953,6 +953,21 @@ async function saveRecipe(userId, recipeId, body) {
 
 app.get('/api/recipes', auth, route(async (req, res) => res.json(await loadRecipes(req.user.id))));
 
+// Nouvelles recettes partagées par les autres depuis ma dernière visite de l'onglet Communauté
+app.get('/api/community/recipes/unread', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `SELECT count(*)::int AS n FROM recipes r JOIN users u ON u.id = r.user_id AND u.share_recipes
+     WHERE r.user_id <> $1 AND r.created_at > (SELECT recipes_seen_at FROM users WHERE id = $1)`,
+    [req.user.id],
+  );
+  res.json({ unread: rows[0].n });
+}));
+
+app.post('/api/community/recipes/seen', auth, route(async (req, res) => {
+  await query('UPDATE users SET recipes_seen_at = now() WHERE id = $1', [req.user.id]);
+  res.status(204).end();
+}));
+
 // Recettes partagées par les autres comptes : recherche (nom, aliment), tag, 24 par page
 app.get('/api/community/recipes', auth, route(async (req, res) => {
   const q = text(req.query.q, 80);
