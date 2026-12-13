@@ -1,3 +1,9 @@
+## [1.0.30](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.29...v1.0.30) (2026-12-13)
+
+### Bug Fixes
+
+* full macros on recipes and recipe cards ([81e5647](https://github.com/Rudze/WEB-FoodTraking/commit/81e5647e7c28138114bd3eedea530ac3d64c5725))
+
 ## [1.0.29](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.28...v1.0.29) (2026-12-13)
 
 ### Bug Fixes
