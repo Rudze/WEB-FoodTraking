@@ -1,3 +1,9 @@
+## [1.0.29](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.28...v1.0.29) (2026-12-13)
+
+### Bug Fixes
+
+* red dot when a new community recipe is shared ([6b5866d](https://github.com/Rudze/WEB-FoodTraking/commit/6b5866d44b0d95903df5d4738c7d94255ea6f952))
+
 ## [1.0.28](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.27...v1.0.28) (2026-12-13)
 
 ### Bug Fixes
