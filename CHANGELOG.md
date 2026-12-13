@@ -1,3 +1,9 @@
+## [1.0.28](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.27...v1.0.28) (2026-12-13)
+
+### Bug Fixes
+
+* history tab in the add-food window ([4ea78c3](https://github.com/Rudze/WEB-FoodTraking/commit/4ea78c3ea5d91ac148c2d626e383bf6d05bf6a11))
+
 ## [1.0.27](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.26...v1.0.27) (2026-12-13)
 
 ### Bug Fixes
