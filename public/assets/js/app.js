@@ -149,6 +149,11 @@ function onLogin(user) {
   loadFavorites();
   loadRecipes();
   checkNewRecipes();
+  if (user.privacy_notice) {
+    // Prévenir la personne quand un admin a changé sa confidentialité
+    setTimeout(() => alert(user.privacy_notice), 300);
+    api('/me/privacy-notice/seen', { method: 'POST' }).catch(() => {});
+  }
 }
 
 function logoutLocal() {
@@ -2918,6 +2923,7 @@ $('[data-admin-user-open]').addEventListener('click', async () => {
     const u = await api(`/admin/users/${m.id}`);
     adminForm.reset();
     ['name', 'email', 'kcal_goal', 'water_goal_ml'].forEach((k) => { adminForm[k].value = u[k]; });
+    ['share_food', 'share_water', 'share_recipes'].forEach((k) => { adminForm[k].checked = Boolean(u[k]); });
     $('[data-admin-user-error]').textContent = '';
     adminModal.showModal();
   } catch (err) { toast(err.message); }
@@ -2928,11 +2934,15 @@ adminForm.addEventListener('submit', async (event) => {
   const m = community.member;
   const body = Object.fromEntries(new FormData(adminForm));
   if (!body.password) delete body.password;
+  ['share_food', 'share_water', 'share_recipes'].forEach((k) => { body[k] = adminForm[k].checked; });
   body.today = toDay(new Date());
   try {
     const u = await api(`/admin/users/${m.id}`, { method: 'PUT', body });
     m.name = u.name;
+    Object.assign(m, { share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes });
     $('[data-member-name]').textContent = u.name;
+    $('[data-member-shares]').innerHTML = shareTags(m);
+    showMemberTab($('[data-member-tab].active')?.dataset.memberTab || 'journal');   // réaffiche selon la nouvelle confidentialité
     adminModal.close();
     toast(`Compte de ${u.name} mis à jour${body.password ? ' (mot de passe changé)' : ''}`);
   } catch (err) {

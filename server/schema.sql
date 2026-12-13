@@ -201,3 +201,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT fal
 
 -- Point rouge « nouvelles recettes de la communauté » : dernière visite de l'onglet
 ALTER TABLE users ADD COLUMN IF NOT EXISTS recipes_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+-- Transparence : la personne est prévenue quand un admin change sa confidentialité
+ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_notice TEXT;

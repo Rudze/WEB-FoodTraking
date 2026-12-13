@@ -89,9 +89,9 @@ async function openSession(res, userId) {
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
   u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.show_water, u.combined_journal,
-  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color, u.is_admin`;
+  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color, u.is_admin, u.privacy_notice`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color, is_admin`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color, is_admin, privacy_notice`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -111,6 +111,7 @@ const publicUser = (u) => ({
   bg_dim: u.bg_dim,
   box_color: u.box_color,
   is_admin: Boolean(u.is_admin),
+  privacy_notice: u.privacy_notice || null,
   // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
   api_key: u.api_key_prefix
     ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
@@ -191,6 +192,12 @@ app.post('/api/auth/logout', route(async (req, res) => {
 }));
 
 app.get('/api/me', auth, (req, res) => res.json(publicUser(req.user)));
+
+// Message « un admin a changé ta confidentialité » : lu, on l'efface
+app.post('/api/me/privacy-notice/seen', auth, route(async (req, res) => {
+  await query('UPDATE users SET privacy_notice = NULL WHERE id = $1', [req.user.id]);
+  res.status(204).end();
+}));
 
 app.put('/api/me', auth, route(async (req, res) => {
   const u = req.user;
@@ -1415,7 +1422,8 @@ const requireAdmin = (req, _res, next) => (req.user?.is_admin ? next() : next(ne
 
 app.get('/api/admin/users/:id', auth, requireAdmin, route(async (req, res) => {
   const { rows } = await query(
-    `SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at FROM users WHERE id = $1`,
+    `SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at, share_food, share_water, share_recipes
+     FROM users WHERE id = $1`,
     [Number(req.params.id)],
   );
   if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable');
@@ -1460,11 +1468,25 @@ app.put('/api/admin/users/:id', auth, requireAdmin, route(async (req, res) => {
       [id, today, kcal, water],
     );
   }
+  // Confidentialité : l'admin peut changer ce que le compte partage ; la personne en est prévenue
+  const shares = { share_food: 'Journal', share_water: 'Eau', share_recipes: 'Recettes' };
+  const changed = Object.keys(shares).filter((k) => b[k] !== undefined && bool(b[k], u[k]) !== u[k]);
+  if (changed.length) {
+    const after = Object.fromEntries(Object.keys(shares).map((k) => [k, changed.includes(k) ? bool(b[k], u[k]) : u[k]]));
+    const notice = `Un administrateur a modifié ta confidentialité : ${changed
+      .map((k) => `${shares[k]} ${after[k] ? 'visible' : 'privé'}`).join(', ')}. Tu peux la changer dans Réglages.`;
+    await query(
+      'UPDATE users SET share_food = $2, share_water = $3, share_recipes = $4, privacy_notice = $5 WHERE id = $1',
+      [id, after.share_food, after.share_water, after.share_recipes, id === req.user.id ? null : notice],
+    );
+  }
+
   // Nouveau mot de passe : la personne doit se reconnecter (sauf si c'est l'admin lui-même)
   if (b.password && id !== req.user.id) await query('DELETE FROM sessions WHERE user_id = $1', [id]);
-  console.log(`admin ${req.user.id} a modifié le compte ${id}${b.password ? ' (mot de passe)' : ''}`);
+  console.log(`admin ${req.user.id} a modifié le compte ${id}${b.password ? ' (mot de passe)' : ''}${changed.length ? ` (confidentialité : ${changed.join(', ')})` : ''}`);
   const { rows } = await query(
-    'SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at FROM users WHERE id = $1', [id],
+    `SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at, share_food, share_water, share_recipes
+     FROM users WHERE id = $1`, [id],
   );
   res.json(rows[0]);
 }));
