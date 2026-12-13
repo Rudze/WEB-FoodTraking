@@ -674,14 +674,20 @@
 
     <!-- Onglets : recherche / favoris / recettes -->
     <div class="tabs" data-tabs>
-      <button type="button" class="tab active" data-tab="search"><ion-icon name="search-outline"></ion-icon><span>Rechercher</span></button>
+      <button type="button" class="tab active" data-tab="search"><ion-icon name="search-outline"></ion-icon><span>Chercher</span></button>
       <button type="button" class="tab" data-tab="favorites"><ion-icon name="star-outline"></ion-icon><span>Favoris</span></button>
+      <button type="button" class="tab" data-tab="history"><ion-icon name="time-outline"></ion-icon><span>Historique</span></button>
       <button type="button" class="tab" data-tab="recipes"><ion-icon name="book-outline"></ion-icon><span>Recettes</span></button>
     </div>
 
     <!-- Onglet favoris -->
     <div class="food-step" data-step="favorites" hidden>
       <ul class="result-list" data-favorites></ul>
+    </div>
+
+    <!-- Onglet historique : derniers aliments ajoutés, avec la dernière quantité -->
+    <div class="food-step" data-step="history" hidden>
+      <ul class="result-list" data-history></ul>
     </div>
 
     <!-- Onglet recettes : « Ajouter » = quantités de la recette, clic sur la ligne = modifier avant d'ajouter -->

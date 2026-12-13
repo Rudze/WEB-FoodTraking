@@ -439,7 +439,7 @@ let searchId = 0;
 let found = [];
 let missingBarcode = null;   // dernier code-barres introuvable : pré-rempli à la création
 
-const TAB_STEPS = ['search', 'favorites', 'recipes'];
+const TAB_STEPS = ['search', 'favorites', 'history', 'recipes'];
 
 function showStep(step) {
   $$('[data-step]', foodModal).forEach((el) => { el.hidden = el.dataset.step !== step; });
@@ -447,6 +447,7 @@ function showStep(step) {
   $('[data-tabs]').hidden = !TAB_STEPS.includes(step);
   $$('[data-tab]').forEach((tab) => tab.classList.toggle('active', tab.dataset.tab === step));
   if (step === 'favorites') renderFavoritePicks();
+  if (step === 'history') loadHistory();
   if (step === 'recipes') renderRecipePicks();
   if (step !== 'search') stopScanner();
 }
@@ -1073,6 +1074,32 @@ function renderFavoritePicks() {
     ? state.favorites.map((f, i) => productRow(f, `data-fav-pick="${i}"`)).join('')
     : '<li class="empty">Aucun favori. Ouvre un aliment et touche l\'étoile ★ pour l\'ajouter ici.</li>';
 }
+
+// --- Historique : derniers aliments ajoutés ---
+let foodHistory = [];
+
+async function loadHistory() {
+  const list = $('[data-history]');
+  if (!foodHistory.length) list.innerHTML = '<li class="empty">Chargement…</li>';
+  try { foodHistory = await api('/foods/recent'); } catch (err) { list.innerHTML = `<li class="empty">${esc(err.message)}</li>`; return; }
+  list.innerHTML = foodHistory.length
+    ? foodHistory.map((f, i) => productRow(
+      { ...f, package: `${portionsText(f)}${grams(f.quantity_g)} le ${shortDate(f.day)}` },
+      `data-history-pick="${i}"`,
+    )).join('')
+    : '<li class="empty">Rien pour l\'instant : les aliments que tu ajoutes apparaîtront ici.</li>';
+}
+
+$('[data-history]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-history-pick]');
+  if (!btn) return;
+  const f = foodHistory[Number(btn.dataset.historyPick)];
+  showProduct(productFields(f));
+  // Reprend la dernière quantité : en portions si c'était un nombre rond de portions, sinon en grammes
+  const ratio = f.serving_g ? f.quantity_g / f.serving_g : 0;
+  if (hasServing(f) && Math.abs(ratio * 4 - Math.round(ratio * 4)) < 0.01) setUnit('serving', ratio);
+  else setUnit('g', f.quantity_g);
+});
 
 $('[data-favorites]').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-fav-pick]');

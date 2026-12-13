@@ -303,6 +303,19 @@ app.get('/api/me/avatar', auth, route(async (req, res) => {
    3. JOURNAL ALIMENTAIRE
 ------------------------------------------------- */
 
+// Historique : les derniers aliments ajoutés (un seul exemplaire de chacun, le plus récent), hors ajouts rapides
+app.get('/api/foods/recent', auth, route(async (req, res) => {
+  const { rows } = await query(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (COALESCE(barcode, lower(name) || '|' || lower(COALESCE(brand, '')))) *
+       FROM food_entries WHERE user_id = $1 AND NOT is_quick
+       ORDER BY COALESCE(barcode, lower(name) || '|' || lower(COALESCE(brand, ''))), created_at DESC
+     ) t ORDER BY created_at DESC LIMIT 50`,
+    [req.user.id],
+  );
+  res.json(rows);
+}));
+
 app.get('/api/foods', auth, route(async (req, res) => {
   if (!isDay(req.query.day)) throw new HttpError(400, 'Jour invalide');
   const { rows } = await query(
