@@ -1,3 +1,9 @@
+## [1.0.25](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.24...v1.0.25) (2026-12-13)
+
+### Bug Fixes
+
+* compact water tracker in the all-in-one journal ([d619283](https://github.com/Rudze/WEB-FoodTraking/commit/d6192835d4e5e3fd5784e4e4728d26365bffdf80))
+
 ## [1.0.24](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.23...v1.0.24) (2026-12-12)
 
 ### Bug Fixes
