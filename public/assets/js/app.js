@@ -1182,22 +1182,135 @@ $('[data-recipe-pick-add]').addEventListener('click', () => {
 
 const recipeModal = $('[data-recipe-modal]');
 const recipeForm = $('[data-recipe-form]');
-const editor = { id: null, items: [], image_version: null, photoBlob: null, removePhoto: false };
+const editor = { id: null, items: [], tags: [], image_version: null, photoBlob: null, removePhoto: false };
+
+// Tags de recette (mêmes identifiants que le serveur)
+const RECIPE_TAGS = [
+  { id: 'breakfast', label: 'Petit-déj' },
+  { id: 'lunch', label: 'Déjeuner' },
+  { id: 'dinner', label: 'Dîner' },
+  { id: 'snack', label: 'Collation' },
+  { id: 'dessert', label: 'Dessert' },
+  { id: 'veggie', label: 'Végétarien' },
+  { id: 'quick', label: 'Rapide' },
+  { id: 'protein', label: 'Protéiné' },
+  { id: 'light', label: 'Léger' },
+];
+const TAG_LABEL = Object.fromEntries(RECIPE_TAGS.map((t) => [t.id, t.label]));
+const recipeFilter = { tab: 'mine', q: '', tag: null };
+const normalize = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const tagsLine = (tags) => (tags?.length ? `<span class="recipe-tags">${tags.map((t) => `<span>${esc(TAG_LABEL[t] || t)}</span>`).join('')}</span>` : '');
+
+function recipeCard(r, attr, extra = '') {
+  return `
+    <li>
+      <button class="recipe-card" ${attr}>
+        <figure class="recipe-card-img">${recipeImage(r)}</figure>
+        <span class="recipe-card-body">
+          <span class="h4 recipe-card-title">${esc(r.name)}</span>
+          <span class="entry-meta">${extra}${r.items.length} aliment(s) · ${round(sumKcal(r.items))} kcal</span>
+          ${tagsLine(r.tags)}
+        </span>
+      </button>
+    </li>`;
+}
+
+// Filtre « Mes recettes » côté site : texte (nom ou aliment, sans accents) + tag
+function matchRecipe(r) {
+  if (recipeFilter.tag && !(r.tags || []).includes(recipeFilter.tag)) return false;
+  if (!recipeFilter.q) return true;
+  const q = normalize(recipeFilter.q);
+  return normalize(r.name).includes(q) || r.items.some((i) => normalize(i.name).includes(q));
+}
 
 function renderRecipePage() {
-  $('[data-recipe-list]').innerHTML = state.recipes.length
-    ? state.recipes.map((r, i) => `
-      <li>
-        <button class="recipe-card" data-recipe-edit="${i}">
-          <figure class="recipe-card-img">${recipeImage(r)}</figure>
-          <span class="recipe-card-body">
-            <span class="h4 recipe-card-title">${esc(r.name)}</span>
-            <span class="entry-meta">${r.items.length} aliment(s) · ${round(sumKcal(r.items))} kcal</span>
-          </span>
-        </button>
-      </li>`).join('')
-    : '<li class="empty">Pas encore de recette.</li>';
+  const list = state.recipes.map((r, i) => ({ r, i })).filter(({ r }) => matchRecipe(r));
+  $('[data-recipe-list]').innerHTML = list.length
+    ? list.map(({ r, i }) => recipeCard(r, `data-recipe-edit="${i}"`)).join('')
+    : `<li class="empty">${state.recipes.length ? 'Aucune recette ne correspond.' : 'Pas encore de recette.'}</li>`;
 }
+
+// --- Onglets + recherche + tags de la page Recettes ---
+function renderTagFilters() {
+  $('[data-tag-filters]').innerHTML = [{ id: '', label: 'Tous' }, ...RECIPE_TAGS].map((t) => `
+    <button type="button" class="chip${(recipeFilter.tag || '') === t.id ? ' active' : ''}" data-tag-filter="${t.id}"
+      aria-pressed="${(recipeFilter.tag || '') === t.id}">${t.label}</button>`).join('');
+}
+
+function refreshRecipes() {
+  if (recipeFilter.tab === 'mine') renderRecipePage();
+  else loadCommunityRecipes(true);
+}
+
+$$('[data-recipes-tab]').forEach((tab) => tab.addEventListener('click', () => {
+  recipeFilter.tab = tab.dataset.recipesTab;
+  $$('[data-recipes-tab]').forEach((t) => t.classList.toggle('active', t === tab));
+  $$('[data-recipes-panel]').forEach((p) => { p.hidden = p.dataset.recipesPanel !== recipeFilter.tab; });
+  refreshRecipes();
+}));
+
+$('[data-tag-filters]').addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-tag-filter]');
+  if (!chip) return;
+  recipeFilter.tag = chip.dataset.tagFilter || null;
+  renderTagFilters();
+  refreshRecipes();
+});
+
+let recipeSearchTimer;
+$('[data-recipe-search]').addEventListener('input', (event) => {
+  clearTimeout(recipeSearchTimer);
+  recipeSearchTimer = setTimeout(() => { recipeFilter.q = event.target.value.trim(); refreshRecipes(); }, 300);
+});
+$('[data-recipe-search-form]').addEventListener('submit', (event) => event.preventDefault());
+
+// --- Recettes de la communauté (24 par page, « Voir plus ») ---
+const communityRecipes = { list: [], offset: 0, loading: 0 };
+
+async function loadCommunityRecipes(reset = false) {
+  if (reset) { communityRecipes.list = []; communityRecipes.offset = 0; }
+  const ticket = ++communityRecipes.loading;
+  const params = new URLSearchParams({ offset: communityRecipes.offset });
+  if (recipeFilter.q) params.set('q', recipeFilter.q);
+  if (recipeFilter.tag) params.set('tag', recipeFilter.tag);
+  try {
+    const data = await api(`/community/recipes?${params}`);
+    if (ticket !== communityRecipes.loading) return;   // une recherche plus récente a été lancée
+    communityRecipes.list.push(...data.recipes);
+    communityRecipes.offset += data.recipes.length;
+    $('[data-community-recipes]').innerHTML = communityRecipes.list.length
+      ? communityRecipes.list.map((r, i) => recipeCard(r, `data-community-recipe="${i}"`, `${esc(r.author.name)} · `)).join('')
+      : '<li class="empty">Aucune recette partagée ne correspond.</li>';
+    $('[data-community-more]').hidden = !data.more;
+  } catch (err) { toast(err.message); }
+}
+
+$('[data-community-more]').addEventListener('click', () => loadCommunityRecipes());
+
+$('[data-community-recipes]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-community-recipe]');
+  if (!btn) return;
+  const r = communityRecipes.list[Number(btn.dataset.communityRecipe)];
+  openRecipeView(r, r.author.name);
+});
+
+renderTagFilters();
+
+// --- Tags dans l'éditeur ---
+function renderEditorTags() {
+  $('[data-recipe-tags]').innerHTML = RECIPE_TAGS.map((t) => `
+    <button type="button" class="chip${editor.tags.includes(t.id) ? ' active' : ''}" data-recipe-tag="${t.id}"
+      aria-pressed="${editor.tags.includes(t.id)}">${t.label}</button>`).join('');
+}
+
+$('[data-recipe-tags]').addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-recipe-tag]');
+  if (!chip) return;
+  const id = chip.dataset.recipeTag;
+  editor.tags = editor.tags.includes(id) ? editor.tags.filter((t) => t !== id) : [...editor.tags, id];
+  renderEditorTags();
+});
 
 function setEditorPhoto(src) {
   $('[data-recipe-photo]').innerHTML = src ? `<img src="${src}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
@@ -1207,6 +1320,8 @@ function setEditorPhoto(src) {
 function openRecipeEditor(recipe = null) {
   editor.id = recipe?.id ?? null;
   editor.items = recipe ? recipe.items.map((i) => ({ ...i })) : [];
+  editor.tags = [...(recipe?.tags || [])];
+  renderEditorTags();
   editor.image_version = recipe?.image_version ?? null;
   editor.photoBlob = null;
   editor.removePhoto = false;
@@ -1277,7 +1392,7 @@ recipeForm.addEventListener('submit', async (event) => {
   const items = editor.items.filter((i) => i.quantity_g > 0);
   if (!items.length) { error.textContent = 'Ajoute au moins un aliment.'; return; }
   try {
-    const body = { name: recipeForm.name.value, description: recipeForm.description.value, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) };
+    const body = { name: recipeForm.name.value, description: recipeForm.description.value, tags: editor.tags, items: items.map((i) => ({ ...productFields(i), quantity_g: i.quantity_g })) };
     const saved = editor.id
       ? await api(`/recipes/${editor.id}`, { method: 'PUT', body })
       : await api('/recipes', { method: 'POST', body });
@@ -2222,11 +2337,16 @@ let viewedRecipe = null;
 $('[data-member-recipes]').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-member-recipe]');
   if (!btn) return;
-  const r = community.recipes[Number(btn.dataset.memberRecipe)];
+  openRecipeView(community.recipes[Number(btn.dataset.memberRecipe)], community.member.name);
+});
+
+// Fiche d'une recette d'un autre compte (depuis son profil ou depuis « Recettes de la communauté »)
+function openRecipeView(r, authorName) {
   viewedRecipe = r;
   $('[data-recipe-view-name]').textContent = r.name;
   $('[data-recipe-view-img]').innerHTML = recipeImage(r);
-  $('[data-recipe-view-author]').textContent = `Recette de ${community.member.name}`;
+  $('[data-recipe-view-author]').textContent = `Recette de ${authorName}`;
+  $('[data-recipe-view-tags]').innerHTML = tagsLine(r.tags);
   $('[data-recipe-view-desc]').textContent = r.description || '';   // texte brut : retours à la ligne gardés par le CSS
   $('[data-recipe-view-desc-box]').hidden = !r.description;
   $('[data-recipe-view-items]').innerHTML = r.items.map((i) => `
@@ -2240,7 +2360,7 @@ $('[data-member-recipes]').addEventListener('click', (event) => {
     </li>`).join('');
   $('[data-recipe-view-total]').textContent = `Total : ${round(sumKcal(r.items))} kcal`;
   recipeView.showModal();
-});
+}
 
 $('[data-recipe-copy]').addEventListener('click', async () => {
   try {

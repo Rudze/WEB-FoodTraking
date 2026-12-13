@@ -320,13 +320,33 @@
           <h2 class="h2 article-title">Recettes</h2>
         </header>
 
-        <section class="text-block">
-          <p>Enregistre tes plats avec leurs aliments et quantités : au moment d'ajouter un repas, l'onglet <strong>Recettes</strong> ajoute tout d'un coup.</p>
-        </section>
+        <div class="tabs recipes-tabs">
+          <button type="button" class="tab active" data-recipes-tab="mine"><ion-icon name="book-outline"></ion-icon><span>Mes recettes</span></button>
+          <button type="button" class="tab" data-recipes-tab="community"><ion-icon name="people-outline"></ion-icon><span>Communauté</span></button>
+        </div>
 
-        <button class="add-btn" data-recipe-new><ion-icon name="add"></ion-icon><span>Nouvelle recette</span></button>
+        <!-- Recherche + filtres par tag : s'appliquent à l'onglet affiché -->
+        <div class="recipe-filters">
+          <form class="search-bar" data-recipe-search-form>
+            <ion-icon name="search-outline"></ion-icon>
+            <input type="search" class="search-input" placeholder="Chercher une recette ou un aliment" autocomplete="off" data-recipe-search>
+          </form>
+          <div class="tag-filters" data-tag-filters role="group" aria-label="Filtrer par tag"></div>
+        </div>
 
-        <ul class="recipe-grid" data-recipe-list></ul>
+        <div data-recipes-panel="mine">
+          <section class="text-block">
+            <p>Enregistre tes plats avec leurs aliments et quantités : au moment d'ajouter un repas, l'onglet <strong>Recettes</strong> ajoute tout d'un coup.</p>
+          </section>
+          <button class="add-btn" data-recipe-new><ion-icon name="add"></ion-icon><span>Nouvelle recette</span></button>
+          <ul class="recipe-grid" data-recipe-list></ul>
+        </div>
+
+        <div data-recipes-panel="community" hidden>
+          <p class="scan-status">Les recettes que les autres comptes partagent. Ouvre-en une pour la voir et la copier dans les tiennes.</p>
+          <ul class="recipe-grid" data-community-recipes></ul>
+          <button type="button" class="add-btn" data-community-more hidden><ion-icon name="chevron-down"></ion-icon><span>Voir plus</span></button>
+        </div>
 
       </article>
 
@@ -951,6 +971,10 @@
         <textarea name="description" class="form-input" maxlength="5000" placeholder="Ex. 1. Faire revenir l'oignon 5 min.&#10;2. Ajouter la viande hachée, cuire 10 min à feu moyen.&#10;3. Cuire les pâtes 9 min dans l'eau salée."></textarea>
       </label>
 
+      <div class="field recipe-tags-field"><span>Tags</span>
+        <div class="tag-picker" data-recipe-tags></div>
+      </div>
+
       <h3 class="h3 section-title">Aliments</h3>
       <ul class="entry-list" data-recipe-items></ul>
       <button type="button" class="add-btn" data-recipe-add-food><ion-icon name="add"></ion-icon><span>Ajouter un aliment</span></button>
@@ -981,6 +1005,7 @@
     </header>
     <figure class="recipe-view-img" data-recipe-view-img></figure>
     <p class="product-brand" data-recipe-view-author></p>
+    <div class="recipe-view-tags" data-recipe-view-tags></div>
     <div data-recipe-view-desc-box hidden>
       <h3 class="h3 section-title">Préparation et cuisson</h3>
       <p class="recipe-desc-text" data-recipe-view-desc></p>

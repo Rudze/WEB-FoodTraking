@@ -838,6 +838,24 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* --- Recettes : onglets, recherche, tags --- */
+.recipes-tabs { grid-template-columns: repeat(2, 1fr); }
+.recipe-filters { display: grid; gap: 12px; margin-bottom: 18px; }
+.tag-filters, .tag-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag-filters .chip.active, .tag-picker .chip.active { color: var(--bg-page); background: var(--accent); border-color: var(--accent); font-weight: 500; }
+.recipe-tags-field { margin-top: 18px; }
+.recipe-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.recipe-tags span {
+  display: inline-block;
+  padding: 1px 7px;
+  color: var(--text);
+  font-size: 10px;
+  background: var(--bg-tag);
+  border-radius: 999px;
+}
+[data-recipe-view-tags] { margin: 6px 0 4px; }
+[data-recipes-panel="community"] .scan-status { margin-bottom: 4px; }
+
 /* --- Eau, version compacte : seulement dans le Journal « tout sur une page » --- */
 .water-mini-head, .water-mini-bar { display: none; }
 

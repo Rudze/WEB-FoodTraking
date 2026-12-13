@@ -192,3 +192,6 @@ END $$;
 
 -- Personnalisation : couleur des boîtes (hex), visible aussi par les visiteurs du profil
 ALTER TABLE users ADD COLUMN IF NOT EXISTS box_color TEXT;
+
+-- Recettes : tags (petit-déj, dessert, végétarien…) pour filtrer et retrouver
+ALTER TABLE recipes ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';

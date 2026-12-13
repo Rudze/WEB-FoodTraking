@@ -872,7 +872,7 @@ const recipeImageVersion = (r) => (r.image_updated_at ? new Date(r.image_updated
 
 async function loadRecipes(userId, recipeId = null) {
   const { rows } = await query(
-    `SELECT r.id, r.name, r.description, r.image_updated_at,
+    `SELECT r.id, r.name, r.description, r.tags, r.image_updated_at,
             COALESCE(json_agg(json_build_object('product', i.product, 'quantity_g', i.quantity_g) ORDER BY i.position)
                      FILTER (WHERE i.id IS NOT NULL), '[]') AS items
      FROM recipes r LEFT JOIN recipe_items i ON i.recipe_id = r.id
@@ -884,16 +884,21 @@ async function loadRecipes(userId, recipeId = null) {
     id: r.id,
     name: r.name,
     description: r.description || '',
+    tags: r.tags || [],
     image_version: recipeImageVersion(r),
     items: r.items.map((i) => ({ ...i.product, quantity_g: Number(i.quantity_g) })),
   }));
 }
+
+// Tags possibles (les mêmes côté site)
+const RECIPE_TAGS = ['breakfast', 'lunch', 'dinner', 'snack', 'dessert', 'veggie', 'quick', 'protein', 'light'];
 
 // Enregistre nom + aliments (remplace la liste existante)
 async function saveRecipe(userId, recipeId, body) {
   const name = text(body.name, 120);
   if (!name) throw new HttpError(400, 'Nom de la recette requis');
   const description = text(body.description, 5000);   // préparation, cuisson… (retours à la ligne gardés)
+  const tags = Array.isArray(body.tags) ? [...new Set(body.tags.filter((t) => RECIPE_TAGS.includes(t)))] : [];
   if (!Array.isArray(body.items) || body.items.length === 0) throw new HttpError(400, 'Ajoute au moins un aliment');
   if (body.items.length > 100) throw new HttpError(400, 'Trop d\'aliments');
   const items = body.items.map((i) => ({ product: cleanItem(i), quantity_g: num(i.quantity_g, { min: 0.1, max: 10000 }) }));
@@ -904,14 +909,15 @@ async function saveRecipe(userId, recipeId, body) {
     let id = recipeId;
     if (id) {
       const { rowCount } = await client.query(
-        'UPDATE recipes SET name = $3, description = $4, updated_at = now() WHERE id = $1 AND user_id = $2',
-        [id, userId, name, description],
+        'UPDATE recipes SET name = $3, description = $4, tags = $5, updated_at = now() WHERE id = $1 AND user_id = $2',
+        [id, userId, name, description, tags],
       );
       if (!rowCount) throw new HttpError(404, 'Recette introuvable');
       await client.query('DELETE FROM recipe_items WHERE recipe_id = $1', [id]);
     } else {
       const { rows } = await client.query(
-        'INSERT INTO recipes (user_id, name, description) VALUES ($1, $2, $3) RETURNING id', [userId, name, description],
+        'INSERT INTO recipes (user_id, name, description, tags) VALUES ($1, $2, $3, $4) RETURNING id',
+        [userId, name, description, tags],
       );
       id = rows[0].id;
     }
@@ -932,6 +938,40 @@ async function saveRecipe(userId, recipeId, body) {
 }
 
 app.get('/api/recipes', auth, route(async (req, res) => res.json(await loadRecipes(req.user.id))));
+
+// Recettes partagées par les autres comptes : recherche (nom, aliment), tag, 24 par page
+app.get('/api/community/recipes', auth, route(async (req, res) => {
+  const q = text(req.query.q, 80);
+  const tag = RECIPE_TAGS.includes(req.query.tag) ? req.query.tag : null;
+  const offset = Math.max(0, Math.round(num(req.query.offset, { max: 100000, fallback: 0 })));
+  const { rows } = await query(
+    `SELECT r.id, r.name, r.description, r.tags, r.image_updated_at,
+            u.id AS author_id, u.name AS author_name, u.avatar_updated_at AS author_avatar,
+            COALESCE(json_agg(json_build_object('product', i.product, 'quantity_g', i.quantity_g) ORDER BY i.position)
+                     FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+     FROM recipes r
+     JOIN users u ON u.id = r.user_id AND u.share_recipes
+     LEFT JOIN recipe_items i ON i.recipe_id = r.id
+     WHERE r.user_id <> $1
+       AND ($2::text IS NULL OR $2 = ANY(r.tags))
+       AND ($3::text IS NULL OR r.name ILIKE '%' || $3 || '%'
+            OR EXISTS (SELECT 1 FROM recipe_items x WHERE x.recipe_id = r.id AND x.product->>'name' ILIKE '%' || $3 || '%'))
+     GROUP BY r.id, u.id
+     ORDER BY r.updated_at DESC
+     LIMIT 25 OFFSET $4`,
+    [req.user.id, tag, q ? q.replace(/[%_\\]/g, '\\$&') : null, offset],
+  );
+  const list = rows.slice(0, 24).map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description || '',
+    tags: r.tags || [],
+    image_version: recipeImageVersion(r),
+    items: r.items.map((i) => ({ ...i.product, quantity_g: Number(i.quantity_g) })),
+    author: { id: r.author_id, name: r.author_name, avatar_version: r.author_avatar ? new Date(r.author_avatar).getTime() : null },
+  }));
+  res.json({ recipes: list, more: rows.length > 24 });
+}));
 
 app.post('/api/recipes', auth, route(async (req, res) => {
   const id = await saveRecipe(req.user.id, null, req.body);
@@ -1319,7 +1359,7 @@ app.post('/api/recipes/:id/copy', auth, route(async (req, res) => {
   );
   if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
   const [src] = await loadRecipes(rows[0].user_id, rows[0].id);
-  const id = await saveRecipe(req.user.id, null, { name: src.name, description: src.description, items: src.items });
+  const id = await saveRecipe(req.user.id, null, { name: src.name, description: src.description, tags: src.tags, items: src.items });
   await query(
     `UPDATE recipes SET image = s.image, image_updated_at = s.image_updated_at
      FROM recipes s WHERE recipes.id = $1 AND s.id = $2`, [id, src.id],
