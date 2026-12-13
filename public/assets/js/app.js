@@ -141,10 +141,9 @@ function onLogin(user) {
   document.body.classList.remove('is-guest', 'is-loading');
   renderUser();
   const page = location.hash.slice(1);
-  const pages = ['journal', 'recettes', 'communaute', 'reglages', ...(user.show_stats ? ['statistiques'] : []),
+  const pages = ['journal', 'recettes', 'reglages', ...(user.show_stats ? ['statistiques'] : []),
     ...(user.combined_journal ? [] : [...(user.show_water ? ['eau'] : []), ...(user.show_weight ? ['poids'] : [])])];
   showPage(pages.includes(page) ? page : 'journal');
-  if (page === 'communaute') loadCommunity();
   if (page === 'statistiques' && user.show_stats) loadStats();
   loadDay();
   loadFavorites();
@@ -157,6 +156,9 @@ function logoutLocal() {
   document.body.classList.add('is-guest');
   document.body.classList.remove('is-loading');
   $('[data-user-name]').textContent = 'FoodTracking';
+  $('[data-profile-switch]').hidden = true;
+  $('[data-user-role]').textContent = 'Suivi alimentaire';
+  community.member = null;
   renderAvatar();
   renderBackground();
   showPage('connexion');
@@ -285,6 +287,8 @@ function renderUser() {
   const u = state.user;
   $('[data-user-name]').textContent = u.name;
   $('[data-user-name]').title = u.name;
+  $('[data-profile-switch]').hidden = false;
+  $('[data-user-role]').textContent = u.is_admin ? 'Administrateur' : 'Suivi alimentaire';
   renderAvatar();
   $$('[data-water-step]').forEach((el) => { el.textContent = liters(u.water_step_ml); });
 
@@ -1180,6 +1184,13 @@ $('[data-recipe-pick-add]').addEventListener('click', () => {
 
 /* --- Page Recettes : liste + éditeur --- */
 
+// Après une modification par un admin : rafraîchir les listes où la recette apparaît
+function refreshRecipeLists() {
+  loadRecipes();
+  if (recipeFilter.tab === 'community') loadCommunityRecipes(true);
+  if (community.member) loadMemberRecipes();
+}
+
 const recipeModal = $('[data-recipe-modal]');
 const recipeForm = $('[data-recipe-form]');
 const editor = { id: null, items: [], tags: [], image_version: null, photoBlob: null, removePhoto: false };
@@ -1407,7 +1418,7 @@ recipeForm.addEventListener('submit', async (event) => {
     }
     recipeModal.close();
     toast(`Recette « ${saved.name} » enregistrée`);
-    loadRecipes();
+    refreshRecipeLists();
   } catch (err) {
     error.textContent = err.message;
   }
@@ -1419,7 +1430,7 @@ $('[data-recipe-delete]').addEventListener('click', async () => {
     await api(`/recipes/${editor.id}`, { method: 'DELETE' });
     recipeModal.close();
     toast('Recette supprimée');
-    loadRecipes();
+    refreshRecipeLists();
   } catch (err) { toast(err.message); }
 });
 
@@ -2198,18 +2209,64 @@ async function loadCommunity() {
     : '<li class="empty">Personne d\'autre n\'a encore de compte.</li>';
 }
 
-$('[data-nav-link="communaute"]').addEventListener('click', loadCommunity);
-// Quitter la Communauté par un autre onglet : on remet son apparence
+// Quitter un profil visité par un onglet : on remet son apparence
 $$('[data-nav-link]').forEach((link) => link.addEventListener('click', () => {
-  if (link.dataset.navLink !== 'communaute') endVisitLook();
+  community.member = null;
+  endVisitLook();
 }));
+
+// --- Flèche à côté du prénom : changer de profil ---
+const profileModal = $('[data-profile-modal]');
+
+async function openProfileSwitcher() {
+  try { community.members = await api('/community'); } catch (err) { toast(err.message); return; }
+  const me = state.user;
+  const myAvatar = me.avatar_version ? `<img src="/api/me/avatar?v=${me.avatar_version}" alt="">` : `<span class="member-initial">${esc(me.name.charAt(0).toUpperCase())}</span>`;
+  $('[data-profile-list]').innerHTML = `
+    <li>
+      <button class="member-card${community.member ? '' : ' current'}" data-profile-me>
+        <figure class="member-avatar">${myAvatar}</figure>
+        <span class="member-card-body"><span class="h4 member-card-name">${esc(me.name)}</span><span class="entry-meta">Mon profil</span></span>
+        <ion-icon name="${community.member ? 'chevron-forward' : 'checkmark'}" class="member-arrow"></ion-icon>
+      </button>
+    </li>` + community.members.map((m, i) => `
+    <li>
+      <button class="member-card${community.member?.id === m.id ? ' current' : ''}" data-profile-member="${i}">
+        <figure class="member-avatar">${memberAvatar(m)}</figure>
+        <span class="member-card-body">
+          <span class="h4 member-card-name">${esc(m.name)}</span>
+          <span class="member-shares">${shareTags(m)}</span>
+        </span>
+        <ion-icon name="${community.member?.id === m.id ? 'checkmark' : 'chevron-forward'}" class="member-arrow"></ion-icon>
+      </button>
+    </li>`).join('');
+  profileModal.showModal();
+}
+
+function backToMyProfile() {
+  community.member = null;
+  endVisitLook();
+  showPage('journal');
+}
+
+$('[data-profile-switch]').addEventListener('click', openProfileSwitcher);
+
+$('[data-profile-list]').addEventListener('click', (event) => {
+  const mine = event.target.closest('[data-profile-me]');
+  const other = event.target.closest('[data-profile-member]');
+  if (!mine && !other) return;
+  profileModal.close();
+  if (mine) { backToMyProfile(); return; }
+  showPage('communaute');
+  openMember(community.members[Number(other.dataset.profileMember)]);
+});
 
 $('[data-members]').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-member]');
   if (btn) openMember(community.members[Number(btn.dataset.member)]);
 });
 
-$('[data-member-back]').addEventListener('click', loadCommunity);
+$('[data-member-back]').addEventListener('click', backToMyProfile);
 
 // Pendant une visite de profil, on montre son fond et sa couleur ; on remet les miens en sortant
 function showVisitLook(m) {
@@ -2227,6 +2284,7 @@ function endVisitLook() {
 function openMember(m) {
   community.member = m;
   showVisitLook(m);
+  $('[data-admin-user-open]').hidden = !state.user.is_admin;
   community.day = toDay(new Date());
   $('[data-community-list]').hidden = true;
   $('[data-member-view]').hidden = false;
@@ -2347,6 +2405,7 @@ function openRecipeView(r, authorName) {
   $('[data-recipe-view-img]').innerHTML = recipeImage(r);
   $('[data-recipe-view-author]').textContent = `Recette de ${authorName}`;
   $('[data-recipe-view-tags]').innerHTML = tagsLine(r.tags);
+  $('[data-recipe-admin]').hidden = !state.user.is_admin;
   $('[data-recipe-view-desc]').textContent = r.description || '';   // texte brut : retours à la ligne gardés par le CSS
   $('[data-recipe-view-desc-box]').hidden = !r.description;
   $('[data-recipe-view-items]').innerHTML = r.items.map((i) => `
@@ -2743,6 +2802,62 @@ new ResizeObserver(() => {
   statsResize = setTimeout(() => { if ($('[data-page="statistiques"]').classList.contains('active')) renderStats(); }, 150);
 }).observe($('[data-stats-body]'));
 window.addEventListener('scroll', hideTip, { passive: true });
+
+
+/* -------------------------------------------------
+   8 ter. ADMINISTRATION (visible seulement pour les administrateurs)
+------------------------------------------------- */
+
+// Recette d'un autre compte : modifier dans l'éditeur, ou supprimer
+$('[data-recipe-admin-edit]').addEventListener('click', () => {
+  if (!viewedRecipe) return;
+  recipeView.close();
+  openRecipeEditor(viewedRecipe);
+  $('[data-recipe-title]').textContent = 'Modifier la recette (admin)';
+});
+
+$('[data-recipe-admin-delete]').addEventListener('click', async () => {
+  if (!viewedRecipe || !confirm(`Supprimer « ${viewedRecipe.name} » pour de bon ? Son auteur la perdra.`)) return;
+  try {
+    await api(`/recipes/${viewedRecipe.id}`, { method: 'DELETE' });
+    recipeView.close();
+    toast('Recette supprimée');
+    refreshRecipeLists();
+  } catch (err) { toast(err.message); }
+});
+
+// Compte visité : prénom, e-mail, mot de passe, objectifs
+const adminModal = $('[data-admin-user-modal]');
+const adminForm = $('[data-admin-user-form]');
+
+$('[data-admin-user-open]').addEventListener('click', async () => {
+  const m = community.member;
+  if (!m) return;
+  try {
+    const u = await api(`/admin/users/${m.id}`);
+    adminForm.reset();
+    ['name', 'email', 'kcal_goal', 'water_goal_ml'].forEach((k) => { adminForm[k].value = u[k]; });
+    $('[data-admin-user-error]').textContent = '';
+    adminModal.showModal();
+  } catch (err) { toast(err.message); }
+});
+
+adminForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const m = community.member;
+  const body = Object.fromEntries(new FormData(adminForm));
+  if (!body.password) delete body.password;
+  body.today = toDay(new Date());
+  try {
+    const u = await api(`/admin/users/${m.id}`, { method: 'PUT', body });
+    m.name = u.name;
+    $('[data-member-name]').textContent = u.name;
+    adminModal.close();
+    toast(`Compte de ${u.name} mis à jour${body.password ? ' (mot de passe changé)' : ''}`);
+  } catch (err) {
+    $('[data-admin-user-error]').textContent = err.message;
+  }
+});
 
 
 /* -------------------------------------------------

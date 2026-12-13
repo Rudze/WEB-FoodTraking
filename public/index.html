@@ -55,8 +55,12 @@
         </figure>
 
         <div class="info-content">
-          <h1 class="name" title="FoodTracking" data-user-name>FoodTracking</h1>
-          <p class="title">Suivi alimentaire</p>
+          <div class="name-row">
+            <h1 class="name" title="FoodTracking" data-user-name>FoodTracking</h1>
+            <!-- Flèche : changer de profil (visiter celui d'un autre compte) -->
+            <button class="profile-switch" data-profile-switch aria-label="Changer de profil" title="Voir le profil d'un autre compte" hidden><ion-icon name="chevron-down"></ion-icon></button>
+          </div>
+          <p class="title" data-user-role>Suivi alimentaire</p>
         </div>
 
         <button class="info_more-btn" data-sidebar-btn aria-label="Afficher plus d'infos">
@@ -134,7 +138,6 @@
           <li class="navbar-item" data-water-nav><button class="navbar-link" data-nav-link="eau">Eau</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes</button></li>
           <li class="navbar-item" data-stats-nav hidden><button class="navbar-link" data-nav-link="statistiques">Stats</button></li>
-          <li class="navbar-item"><button class="navbar-link" data-nav-link="communaute">Communauté</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
         </ul>
       </nav>
@@ -435,7 +438,7 @@
 
         <!-- Profil d'un compte -->
         <div data-member-view hidden>
-          <button class="link-btn" data-member-back>← Communauté</button>
+          <button class="link-btn" data-member-back>← Mon profil</button>
 
           <div class="member-head">
             <figure class="member-avatar" data-member-avatar></figure>
@@ -443,6 +446,7 @@
               <h3 class="h3" data-member-name>—</h3>
               <p class="member-shares" data-member-shares></p>
             </div>
+            <button type="button" class="chip admin-btn" data-admin-user-open hidden><ion-icon name="shield-checkmark-outline"></ion-icon> Administrer</button>
           </div>
 
           <div class="tabs member-tabs">
@@ -1013,6 +1017,11 @@
     <h3 class="h3 section-title">Aliments</h3>
     <ul class="entry-list" data-recipe-view-items></ul>
     <p class="recipe-total" data-recipe-view-total></p>
+    <div class="admin-actions" data-recipe-admin hidden>
+      <span class="admin-label"><ion-icon name="shield-checkmark-outline"></ion-icon> Admin</span>
+      <button type="button" class="chip" data-recipe-admin-edit><ion-icon name="create-outline"></ion-icon> Modifier</button>
+      <button type="button" class="chip link-danger" data-recipe-admin-delete><ion-icon name="trash-outline"></ion-icon> Supprimer</button>
+    </div>
     <div class="form-actions">
       <span></span>
       <button type="button" class="form-btn" data-recipe-copy>
@@ -1020,6 +1029,55 @@
         <span>Copier dans mes recettes</span>
       </button>
     </div>
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : CHANGER DE PROFIL (flèche à côté du prénom)
+  -->
+  <dialog class="modal" data-profile-modal>
+    <header class="modal-head">
+      <h3 class="h3">Profils</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+    <p class="scan-status">Choisis un compte pour voir son profil : journal, eau et recettes selon ce qu'il partage.</p>
+    <ul class="member-grid" data-profile-list></ul>
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : ADMINISTRER UN COMPTE (administrateurs seulement)
+  -->
+  <dialog class="modal" data-admin-user-modal>
+    <header class="modal-head">
+      <h3 class="h3">Administrer le compte</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+    <form class="form" data-admin-user-form>
+      <div class="input-wrapper admin-grid">
+        <label class="field"><span>Prénom</span>
+          <input type="text" name="name" class="form-input" required maxlength="60">
+        </label>
+        <label class="field"><span>E-mail</span>
+          <input type="email" name="email" class="form-input" required autocomplete="off">
+        </label>
+        <label class="field"><span>Nouveau mot de passe</span>
+          <input type="password" name="password" class="form-input" minlength="8" autocomplete="new-password" placeholder="Laisser vide pour ne pas changer">
+        </label>
+        <label class="field"><span>Objectif calories (kcal / jour)</span>
+          <input type="text" inputmode="numeric" name="kcal_goal" class="form-input" required>
+        </label>
+        <label class="field"><span>Objectif d'eau (mL / jour)</span>
+          <input type="text" inputmode="numeric" name="water_goal_ml" class="form-input" required>
+        </label>
+      </div>
+      <p class="scan-status">Changer le mot de passe déconnecte la personne de tous ses appareils. Un nouvel objectif vaut à partir d'aujourd'hui.</p>
+      <p class="form-error" data-admin-user-error role="alert"></p>
+      <div class="form-actions">
+        <button type="button" class="link-btn" data-close>Annuler</button>
+        <button class="form-btn" type="submit"><ion-icon name="save-outline"></ion-icon><span>Enregistrer</span></button>
+      </div>
+    </form>
   </dialog>
 
 

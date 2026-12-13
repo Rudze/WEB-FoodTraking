@@ -89,9 +89,9 @@ async function openSession(res, userId) {
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
   u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.show_water, u.combined_journal,
-  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color`;
+  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color, u.is_admin`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
-  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color`;
+  share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color, is_admin`;
 
 const publicUser = (u) => ({
   id: u.id, email: u.email, name: u.name,
@@ -110,6 +110,7 @@ const publicUser = (u) => ({
   bg_mode: u.bg_mode,
   bg_dim: u.bg_dim,
   box_color: u.box_color,
+  is_admin: Boolean(u.is_admin),
   // Clé API : seulement le début (la clé complète n'est montrée qu'à sa création)
   api_key: u.api_key_prefix
     ? { prefix: u.api_key_prefix, created_at: u.api_key_created_at, used_at: u.api_key_used_at }
@@ -978,13 +979,23 @@ app.post('/api/recipes', auth, route(async (req, res) => {
   res.status(201).json((await loadRecipes(req.user.id, id))[0]);
 }));
 
+// Propriétaire de la recette à modifier : moi, ou n'importe qui si je suis administrateur
+async function recipeOwner(req) {
+  if (!req.user.is_admin) return req.user.id;
+  const { rows } = await query('SELECT user_id FROM recipes WHERE id = $1', [Number(req.params.id)]);
+  if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
+  return rows[0].user_id;
+}
+
 app.put('/api/recipes/:id', auth, route(async (req, res) => {
-  const id = await saveRecipe(req.user.id, Number(req.params.id), req.body);
-  res.json((await loadRecipes(req.user.id, id))[0]);
+  const owner = await recipeOwner(req);
+  const id = await saveRecipe(owner, Number(req.params.id), req.body);
+  res.json((await loadRecipes(owner, id))[0]);
 }));
 
 app.delete('/api/recipes/:id', auth, route(async (req, res) => {
-  await query('DELETE FROM recipes WHERE id = $1 AND user_id = $2', [Number(req.params.id), req.user.id]);
+  const owner = await recipeOwner(req);
+  await query('DELETE FROM recipes WHERE id = $1 AND user_id = $2', [Number(req.params.id), owner]);
   res.status(204).end();
 }));
 
@@ -995,7 +1006,7 @@ app.put('/api/recipes/:id/image', auth, express.raw({ type: ['image/jpeg', 'imag
     const { rows } = await query(
       `UPDATE recipes SET image = $3, image_updated_at = now() WHERE id = $1 AND user_id = $2
        RETURNING image_updated_at`,
-      [Number(req.params.id), req.user.id, req.body],
+      [Number(req.params.id), await recipeOwner(req), req.body],
     );
     if (!rows[0]) throw new HttpError(404, 'Recette introuvable');
     res.json({ image_version: recipeImageVersion(rows[0]) });
@@ -1004,7 +1015,7 @@ app.put('/api/recipes/:id/image', auth, express.raw({ type: ['image/jpeg', 'imag
 app.delete('/api/recipes/:id/image', auth, route(async (req, res) => {
   await query(
     'UPDATE recipes SET image = NULL, image_updated_at = NULL WHERE id = $1 AND user_id = $2',
-    [Number(req.params.id), req.user.id],
+    [Number(req.params.id), await recipeOwner(req)],
   );
   res.json({ image_version: null });
 }));
@@ -1365,6 +1376,69 @@ app.post('/api/recipes/:id/copy', auth, route(async (req, res) => {
      FROM recipes s WHERE recipes.id = $1 AND s.id = $2`, [id, src.id],
   );
   res.status(201).json((await loadRecipes(req.user.id, id))[0]);
+}));
+
+
+/* -------------------------------------------------
+   9 bis. ADMINISTRATION (comptes avec is_admin)
+------------------------------------------------- */
+
+const requireAdmin = (req, _res, next) => (req.user?.is_admin ? next() : next(new HttpError(403, 'Réservé aux administrateurs')));
+
+app.get('/api/admin/users/:id', auth, requireAdmin, route(async (req, res) => {
+  const { rows } = await query(
+    `SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at FROM users WHERE id = $1`,
+    [Number(req.params.id)],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Utilisateur introuvable');
+  res.json(rows[0]);
+}));
+
+// Modifier un compte : prénom, e-mail, mot de passe (déconnecte ses sessions), objectifs
+app.put('/api/admin/users/:id', auth, requireAdmin, route(async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows: cur } = await query('SELECT * FROM users WHERE id = $1', [id]);
+  const u = cur[0];
+  if (!u) throw new HttpError(404, 'Utilisateur introuvable');
+  const b = req.body;
+  const email = b.email === undefined ? u.email : text(b.email, 200)?.toLowerCase();
+  if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new HttpError(400, 'E-mail invalide');
+  const name = text(b.name, 60) || u.name;
+  const kcal = Math.round(num(b.kcal_goal, { min: 500, max: 10000, fallback: u.kcal_goal }));
+  const water = Math.round(num(b.water_goal_ml, { min: 100, max: 10000, fallback: u.water_goal_ml }));
+  let hash = u.password_hash;
+  if (b.password) {
+    if (String(b.password).length < 8) throw new HttpError(400, 'Mot de passe : 8 caractères minimum');
+    hash = await hashPassword(String(b.password));
+  }
+  try {
+    await query(
+      'UPDATE users SET name = $2, email = $3, password_hash = $4, kcal_goal = $5, water_goal_ml = $6 WHERE id = $1',
+      [id, name, email, hash, kcal, water],
+    );
+  } catch (err) {
+    if (err.code === '23505') throw new HttpError(409, 'Cet e-mail est déjà utilisé par un autre compte');
+    throw err;
+  }
+  if (kcal !== u.kcal_goal || water !== u.water_goal_ml) {
+    const today = isDay(b.today) ? b.today : todayParis();
+    await query(
+      `INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml) VALUES ($1, DATE '1970-01-01', $2, $3)
+       ON CONFLICT DO NOTHING`, [id, u.kcal_goal, u.water_goal_ml],
+    );
+    await query(
+      `INSERT INTO goal_history (user_id, from_day, kcal_goal, water_goal_ml) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, from_day) DO UPDATE SET kcal_goal = EXCLUDED.kcal_goal, water_goal_ml = EXCLUDED.water_goal_ml`,
+      [id, today, kcal, water],
+    );
+  }
+  // Nouveau mot de passe : la personne doit se reconnecter (sauf si c'est l'admin lui-même)
+  if (b.password && id !== req.user.id) await query('DELETE FROM sessions WHERE user_id = $1', [id]);
+  console.log(`admin ${req.user.id} a modifié le compte ${id}${b.password ? ' (mot de passe)' : ''}`);
+  const { rows } = await query(
+    'SELECT id, name, email, kcal_goal, water_goal_ml, is_admin, created_at FROM users WHERE id = $1', [id],
+  );
+  res.json(rows[0]);
 }));
 
 

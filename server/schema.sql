@@ -195,3 +195,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS box_color TEXT;
 
 -- Recettes : tags (petit-déj, dessert, végétarien…) pour filtrer et retrouver
 ALTER TABLE recipes ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+
+-- Administrateurs : peuvent modifier les recettes de tous et certains réglages des comptes
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false;

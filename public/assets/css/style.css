@@ -838,6 +838,46 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* Prénom + flèche « changer de profil » */
+.name-row { display: flex; align-items: center; gap: 6px; }
+.name-row .name { margin-bottom: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.info-content .name-row { margin-bottom: 10px; }
+.profile-switch {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--text);
+  font-size: 16px;
+  background: var(--bg-tag);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  transition: var(--transition-1);
+}
+.profile-switch:hover { color: var(--accent); border-color: var(--accent); }
+.member-card.current { border-color: var(--accent); }
+
+/* Administration */
+.member-head .admin-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+}
+.admin-actions .chip { display: inline-flex; align-items: center; gap: 5px; }
+.admin-label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--fs-8); margin-right: auto; }
+.admin-grid { grid-template-columns: 1fr !important; }
+
+@media (min-width: 1250px) {
+  .name-row { justify-content: center; }
+}
+
 /* --- Recettes : onglets, recherche, tags --- */
 .recipes-tabs { grid-template-columns: repeat(2, 1fr); }
 .recipe-filters { display: grid; gap: 12px; margin-bottom: 18px; }
