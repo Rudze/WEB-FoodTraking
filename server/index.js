@@ -89,7 +89,7 @@ async function openSession(res, userId) {
 // Colonnes de users sans la photo (lourde) : la photo a sa propre route
 const USER_COLS = `u.id, u.email, u.name, u.password_hash, u.kcal_goal, u.water_goal_ml, u.water_step_ml,
   u.avatar_updated_at, u.share_food, u.share_water, u.share_recipes, u.api_key_prefix, u.api_key_created_at, u.api_key_used_at, u.show_stats, u.show_weight, u.show_water, u.combined_journal,
-  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color, u.is_admin, u.privacy_notice`;
+  u.bg_updated_at, u.bg_mode, u.bg_dim, u.box_color, u.is_admin, u.privacy_notice, u.badge_showcase`;
 const RET_USER = `id, email, name, kcal_goal, water_goal_ml, water_step_ml, avatar_updated_at, share_food, share_water,
   share_recipes, api_key_prefix, api_key_created_at, api_key_used_at, show_stats, show_weight, show_water, combined_journal, bg_updated_at, bg_mode, bg_dim, box_color, is_admin, privacy_notice`;
 
@@ -141,6 +141,28 @@ const auth = route(async (req, _res, next) => {
   );
   if (!rows[0]) throw new HttpError(401, 'Session expirée');
   req.user = rows[0];
+
+  // Visite d'un profil : l'en-tête X-View-As fait répondre l'API « comme » ce compte,
+  // en lecture seule et seulement pour ce qu'il partage (l'admin peut en plus changer ses réglages).
+  const viewAs = Number(req.get('x-view-as'));
+  if (viewAs && viewAs !== req.user.id) {
+    const { rows: target } = await query(`SELECT ${USER_COLS} FROM users u WHERE u.id = $1`, [viewAs]);
+    if (!target[0]) throw new HttpError(404, 'Utilisateur introuvable');
+    const t = target[0];
+    const admin = Boolean(req.user.is_admin);
+    const path = req.originalUrl.split('?')[0];
+    const read = req.method === 'GET';
+    const allowed =
+      (read && /^\/api\/(me|badges)$/.test(path))
+      || (read && /^\/api\/(foods|goal|weights|stats|month)$/.test(path) && t.share_food)
+      || (read && path === '/api/water' && t.share_water)
+      || (read && path === '/api/recipes' && t.share_recipes)
+      || (admin && /^\/api\/me(\/(avatar|background|badges))?$/.test(path) && ['PUT', 'DELETE'].includes(req.method));
+    if (!allowed) throw new HttpError(403, 'Privé');
+    req.realUser = req.user;
+    req.user = t;
+    req.viewing = true;
+  }
   next();
 });
 
@@ -191,7 +213,13 @@ app.post('/api/auth/logout', route(async (req, res) => {
   res.status(204).end();
 }));
 
-app.get('/api/me', auth, (req, res) => res.json(publicUser(req.user)));
+app.get('/api/me', auth, (req, res) => {
+  const u = publicUser(req.user);
+  // Visite par un autre compte : pas d'e-mail ni de clé API (sauf pour un admin)
+  if (req.viewing && !req.realUser.is_admin) { delete u.email; delete u.api_key; delete u.privacy_notice; }
+  if (req.viewing) { u.viewed = true; delete u.privacy_notice; }
+  res.json(u);
+});
 
 // Message « un admin a changé ta confidentialité » : lu, on l'efface
 app.post('/api/me/privacy-notice/seen', auth, route(async (req, res) => {
@@ -453,6 +481,19 @@ app.patch('/api/foods/:id', auth, route(async (req, res) => {
     if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
     return res.json(rows[0]);
   }
+  if (req.body.product) {
+    // Fiche corrigée : l'entrée reprend les nouvelles valeurs (nom, marque, valeurs pour 100 g, portion)
+    const f = cleanItem(req.body.product);
+    const { rows } = await query(
+      `UPDATE food_entries SET name = $3, brand = $4, image_url = COALESCE($5, image_url), kcal_100g = $6,
+         proteins_100g = $7, carbs_100g = $8, fat_100g = $9, serving_g = $10, serving_label = $11
+       WHERE id = $1 AND user_id = $2 AND NOT is_quick RETURNING *`,
+      [Number(req.params.id), req.user.id, f.name, f.brand, f.image_url, f.kcal_100g, f.proteins_100g,
+        f.carbs_100g, f.fat_100g, f.serving_g, f.serving_label],
+    );
+    if (!rows[0]) throw new HttpError(404, 'Aliment introuvable');
+    return res.json(rows[0]);
+  }
   const meal = MEALS.includes(req.body.meal) ? req.body.meal : null;
   const quantity = req.body.quantity_g !== undefined ? num(req.body.quantity_g, { min: 0.1, max: 10000 }) : null;
   const { rows } = await query(
@@ -612,11 +653,17 @@ async function searchCustom(q) {
   return rows.map(customProduct);
 }
 
+async function hiddenSet() {
+  const { rows } = await query('SELECT barcode FROM hidden_products');
+  return new Set(rows.map((r) => r.barcode));
+}
+
 app.get('/api/off/search', auth, route(async (req, res) => {
   const q = text(req.query.q, 100);
   if (!q) return res.json([]);
+  const size = Math.round(num(req.query.size, { min: 5, max: 50, fallback: 25 }));
   const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}`
-    + `&page_size=25&langs=fr&fields=${OFF_FIELDS}`;
+    + `&page_size=${size}&langs=fr&fields=${OFF_FIELDS}`;
   // Nos aliments d'abord ; si Open Food Facts est en panne, on garde au moins les nôtres
   const [custom, off] = await Promise.allSettled([searchCustom(q), offFetch(url)]);
   if (custom.status === 'rejected') throw custom.reason;
@@ -632,7 +679,29 @@ app.get('/api/off/search', auth, route(async (req, res) => {
       .map((p) => fixed.get(p.barcode) || p)
       .filter((p) => !(p.source === 'custom' && shown.has(p.barcode)));
   }
+  // Produits masqués par un admin : retirés (l'admin peut les voir pour les réafficher)
+  const hidden = await hiddenSet();
+  const showHidden = req.query.hidden === '1' && req.user.is_admin;
+  offList = offList
+    .map((p) => (hidden.has(p.barcode) ? { ...p, hidden: true } : p))
+    .filter((p) => !p.hidden || showHidden);
   res.json([...custom.value, ...offList]);
+}));
+
+// Masquer / réafficher un produit Open Food Facts dans l'app (admin)
+app.post('/api/hidden-products', auth, route(async (req, res) => {
+  if (!req.user.is_admin) throw new HttpError(403, 'Réservé aux administrateurs');
+  const code = String(req.body.barcode || '').replace(/\D/g, '');
+  if (!code) throw new HttpError(400, 'Code-barres invalide');
+  await query('INSERT INTO hidden_products (barcode, hidden_by) VALUES ($1, $2) ON CONFLICT DO NOTHING', [code, req.user.id]);
+  console.log(`admin ${req.user.id} a masqué le produit ${code}`);
+  res.status(204).end();
+}));
+
+app.delete('/api/hidden-products/:code', auth, route(async (req, res) => {
+  if (!req.user.is_admin) throw new HttpError(403, 'Réservé aux administrateurs');
+  await query('DELETE FROM hidden_products WHERE barcode = $1', [String(req.params.code).replace(/\D/g, '')]);
+  res.status(204).end();
 }));
 
 app.get('/api/off/product/:code', auth, route(async (req, res) => {
@@ -644,6 +713,8 @@ app.get('/api/off/product/:code', auth, route(async (req, res) => {
   if (code.length === 13 && code.startsWith('0')) codes.push(code.slice(1));
   const { rows } = await query(`SELECT ${CUSTOM_COLS} FROM custom_foods WHERE barcode = ANY($1)`, [codes]);
   if (rows[0]) return res.json(customProduct(rows[0]));
+  const hidden = await hiddenSet();
+  if (codes.some((c) => hidden.has(c)) && !req.user.is_admin) throw new HttpError(404, 'Produit introuvable');
   for (const c of codes) {
     const data = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${c}.json?fields=${OFF_FIELDS}`);
     if (data && data.status !== 0 && data.product) return res.json(cleanProduct({ ...data.product, code: c }));
@@ -842,7 +913,7 @@ app.get('/api/custom-foods/:id/image', auth, route(async (req, res) => {
 
 app.delete('/api/custom-foods/:id', auth, route(async (req, res) => {
   const { rowCount } = await query(
-    'DELETE FROM custom_foods WHERE id = $1 AND created_by = $2', [Number(req.params.id), req.user.id],
+    'DELETE FROM custom_foods WHERE id = $1 AND (created_by = $2 OR $3)', [Number(req.params.id), req.user.id, Boolean(req.user.is_admin)],
   );
   if (!rowCount) throw new HttpError(404, 'Aliment introuvable (seul son créateur peut le supprimer)');
   res.status(204).end();
@@ -1411,6 +1482,71 @@ app.post('/api/recipes/:id/copy', auth, route(async (req, res) => {
      FROM recipes s WHERE recipes.id = $1 AND s.id = $2`, [id, src.id],
   );
   res.status(201).json((await loadRecipes(req.user.id, id))[0]);
+}));
+
+
+/* -------------------------------------------------
+   9 ter. BADGES : 3 niveaux (bronze, argent, or) par famille, jamais perdus une fois obtenus
+------------------------------------------------- */
+
+const BADGE_FAMILIES = ['food_streak', 'water_streak', 'custom', 'recipes'];
+const BADGE_STEPS = { food_streak: [5, 50, 100], water_streak: [5, 50, 100], custom: [1, 2, 3], recipes: [1, 5, 15] };
+
+// Plus longue suite de jours consécutifs, et suite en cours (jusqu'à aujourd'hui ou hier)
+function streaks(days) {
+  const nums = days.map((d) => Math.round(Date.parse(`${d}T12:00:00Z`) / 86400000)).sort((a, b) => a - b);
+  let best = 0; let run = 0; let prev = null;
+  for (const n of nums) { run = prev !== null && n === prev + 1 ? run + 1 : 1; best = Math.max(best, run); prev = n; }
+  const today = Math.round(Date.parse(`${todayParis()}T12:00:00Z`) / 86400000);
+  const current = prev !== null && today - prev <= 1 ? run : 0;
+  return { best, current };
+}
+
+async function computeBadges(u) {
+  const [food, water, recipes, owned] = await Promise.all([
+    query('SELECT DISTINCT day::text AS d FROM food_entries WHERE user_id = $1', [u.id]),
+    query('SELECT DISTINCT day::text AS d FROM water_entries WHERE user_id = $1', [u.id]),
+    query('SELECT count(*)::int AS n FROM recipes WHERE user_id = $1', [u.id]),
+    query('SELECT family, tier FROM user_badges WHERE user_id = $1', [u.id]),
+  ]);
+  const fs = streaks(food.rows.map((r) => r.d));
+  const ws = streaks(water.rows.map((r) => r.d));
+  const customDone = [Boolean(u.avatar_updated_at), Boolean(u.bg_updated_at), (u.badge_showcase || []).length > 0];
+  const progress = {
+    food_streak: { value: fs.best, current: fs.current },
+    water_streak: { value: ws.best, current: ws.current },
+    custom: { value: customDone.filter(Boolean).length, done: { avatar: customDone[0], background: customDone[1], showcase: customDone[2] } },
+    recipes: { value: recipes.rows[0].n },
+  };
+  const had = Object.fromEntries(owned.rows.map((r) => [r.family, r.tier]));
+  const result = [];
+  for (const family of BADGE_FAMILIES) {
+    const steps = BADGE_STEPS[family];
+    const reached = steps.filter((st) => progress[family].value >= st).length;
+    const tier = Math.max(reached, had[family] || 0);
+    if (tier > (had[family] || 0)) {
+      await query(
+        `INSERT INTO user_badges (user_id, family, tier) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, family) DO UPDATE SET tier = GREATEST(user_badges.tier, EXCLUDED.tier), earned_at = now()`,
+        [u.id, family, tier],
+      );
+    }
+    result.push({ family, tier, steps, ...progress[family] });
+  }
+  return { badges: result, showcase: (u.badge_showcase || []).filter((f) => BADGE_FAMILIES.includes(f)) };
+}
+
+app.get('/api/badges', auth, route(async (req, res) => res.json(await computeBadges(req.user))));
+
+// Choisir les 3 badges affichés (seulement des badges obtenus)
+app.put('/api/me/badges', auth, route(async (req, res) => {
+  const { rows } = await query('SELECT family FROM user_badges WHERE user_id = $1', [req.user.id]);
+  const earned = new Set(rows.map((r) => r.family));
+  const showcase = [...new Set((Array.isArray(req.body.showcase) ? req.body.showcase : [])
+    .filter((f) => earned.has(f)))].slice(0, 3);
+  await query('UPDATE users SET badge_showcase = $2 WHERE id = $1', [req.user.id, showcase]);
+  const { rows: u } = await query(`SELECT ${USER_COLS} FROM users u WHERE u.id = $1`, [req.user.id]);
+  res.json(await computeBadges(u[0]));
 }));
 
 

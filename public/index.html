@@ -50,9 +50,13 @@
 
       <div class="sidebar-info">
 
-        <figure class="avatar-box">
-          <img src="./assets/images/logo.svg" alt="Logo FoodTracking" width="80" data-avatar>
-        </figure>
+        <div class="avatar-col">
+          <figure class="avatar-box">
+            <img src="./assets/images/logo.svg" alt="Logo FoodTracking" width="80" data-avatar>
+          </figure>
+          <!-- Badges affichés (3 emplacements, choisis dans Réglages) -->
+          <ul class="badge-row" data-badge-row hidden></ul>
+        </div>
 
         <div class="info-content">
           <div class="name-row">
@@ -61,6 +65,12 @@
             <button class="profile-switch" data-profile-switch aria-label="Changer de profil" title="Voir le profil d'un autre compte" hidden><ion-icon name="chevron-down"></ion-icon></button>
           </div>
           <p class="title" data-user-role>Suivi alimentaire</p>
+          <!-- Visite d'un profil : rappel + retour -->
+          <p class="view-note" data-view-note hidden>
+            <ion-icon name="eye-outline"></ion-icon> Profil visité ·
+            <button type="button" class="link-btn" data-view-exit>revenir au mien</button>
+            <button type="button" class="link-btn" data-view-admin hidden>administrer</button>
+          </p>
         </div>
 
         <button class="info_more-btn" data-sidebar-btn aria-label="Afficher plus d'infos">
@@ -136,6 +146,7 @@
           <li class="navbar-item"><button class="navbar-link active" data-nav-link="journal">Journal</button></li>
           <li class="navbar-item" data-weight-nav hidden><button class="navbar-link" data-nav-link="poids">Poids</button></li>
           <li class="navbar-item" data-water-nav><button class="navbar-link" data-nav-link="eau">Eau</button></li>
+          <li class="navbar-item" data-own-only><button class="navbar-link" data-nav-link="aliments">Aliments</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="recettes">Recettes<span class="notif-dot" data-recipes-dot hidden aria-label="Nouvelles recettes"></span></button></li>
           <li class="navbar-item" data-stats-nav hidden><button class="navbar-link" data-nav-link="statistiques">Stats</button></li>
           <li class="navbar-item"><button class="navbar-link" data-nav-link="reglages">Réglages</button></li>
@@ -316,6 +327,49 @@
       </article>
 
 
+      <!-- ===== PAGE : ALIMENTS : chercher, filtrer, corriger ou retirer une fiche ===== -->
+      <article data-page="aliments">
+
+        <header>
+          <h2 class="h2 article-title">Aliments</h2>
+        </header>
+
+        <div class="recipe-filters">
+          <form class="search-bar" data-food-search-form>
+            <ion-icon name="search-outline"></ion-icon>
+            <input type="search" class="search-input" placeholder="Nom, marque ou code-barres" autocomplete="off" data-food-search>
+          </form>
+          <div class="input-wrapper food-filters">
+            <label class="field"><span>Source</span>
+              <select class="form-input" data-food-filter="source">
+                <option value="">Toutes</option>
+                <option value="off">Open Food Facts</option>
+                <option value="custom">Fiches du site</option>
+              </select>
+            </label>
+            <label class="field"><span>Protéines min. (g / 100 g)</span>
+              <input type="text" inputmode="decimal" class="form-input" placeholder="Ex. 10" data-food-filter="pmin">
+            </label>
+            <label class="field"><span>Calories max. (kcal / 100 g)</span>
+              <input type="text" inputmode="decimal" class="form-input" placeholder="Ex. 250" data-food-filter="kmax">
+            </label>
+            <label class="field"><span>Trier par</span>
+              <select class="form-input" data-food-filter="sort">
+                <option value="">Pertinence</option>
+                <option value="protein">Protéines (plus d'abord)</option>
+                <option value="kcal">Calories (moins d'abord)</option>
+                <option value="name">Nom (A → Z)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <p class="food-status" data-food-browse-status>Cherche un aliment pour voir sa fiche, la corriger ou la retirer.</p>
+        <ul class="result-list" data-food-browse></ul>
+
+      </article>
+
+
       <!-- ===== PAGE : RECETTES ===== -->
       <article data-page="recettes">
 
@@ -479,8 +533,8 @@
           <h2 class="h2 article-title">Réglages</h2>
         </header>
 
-        <h3 class="h3 section-title">Photo de profil</h3>
-        <div class="avatar-settings">
+        <h3 class="h3 section-title" data-own-only>Photo de profil</h3>
+        <div class="avatar-settings" data-own-only>
           <figure class="avatar-preview">
             <img src="./assets/images/logo.svg" alt="Photo de profil" data-avatar-preview>
           </figure>
@@ -571,7 +625,7 @@
           </div>
 
           <h3 class="h3 section-title sub-title">Fond d'écran</h3>
-          <div class="bg-settings">
+          <div class="bg-settings" data-own-only>
             <figure class="bg-preview" data-bg-preview><ion-icon name="image-outline"></ion-icon></figure>
             <div class="avatar-actions">
               <label class="chip avatar-upload">
@@ -608,6 +662,12 @@
 
         </form>
 
+        <!-- Badges : progression et choix des 3 badges affichés sous la photo -->
+        <h3 class="h3 section-title">Badges</h3>
+        <p class="scan-status">Bronze, argent puis or. Un badge obtenu reste acquis. Coche jusqu'à 3 badges à afficher sous ta photo.</p>
+        <ul class="badge-list" data-badge-list></ul>
+
+        <div data-own-only>
         <!-- Clé API : lire ses totaux depuis un autre outil (widget, raccourci, tableur…) -->
         <h3 class="h3 section-title">Clé API</h3>
         <p class="scan-status">Permet à un autre outil (widget, raccourci iPhone, tableur…) de lire tes totaux par jour : calories, protéines, glucides, lipides et eau. Lecture seule : la clé ne peut rien modifier.</p>
@@ -633,6 +693,12 @@
           <ion-icon name="logo-github"></ion-icon>
           <span>Contribuer au projet sur GitHub</span>
         </a>
+        <p class="scan-status contribute-note">Les aliments viennent d'Open Food Facts, une base libre remplie par des bénévoles : ajoute ou corrige des produits pour tout le monde.</p>
+        <a class="form-btn contribute-btn" href="https://world.openfoodfacts.org/contribute" target="_blank" rel="noopener">
+          <ion-icon name="nutrition-outline"></ion-icon>
+          <span>Contribuer à Open Food Facts</span>
+        </a>
+        </div>
 
       </article>
 
@@ -1035,6 +1101,33 @@
         <span>Copier dans mes recettes</span>
       </button>
     </div>
+  </dialog>
+
+
+  <!--
+    #FENÊTRE : FICHE D'UN ALIMENT (onglet Aliments)
+  -->
+  <dialog class="modal" data-food-sheet>
+    <header class="modal-head">
+      <h3 class="h3" data-sheet-name>—</h3>
+      <button class="icon-btn" data-close aria-label="Fermer"><ion-icon name="close"></ion-icon></button>
+    </header>
+    <div class="product">
+      <figure class="product-img" data-sheet-img></figure>
+      <div class="product-info">
+        <p class="product-brand" data-sheet-brand></p>
+        <p class="product-brand" data-sheet-source></p>
+      </div>
+    </div>
+    <table class="sheet-table"><tbody data-sheet-values></tbody></table>
+    <p class="recipe-desc-text sheet-ingredients" data-sheet-ingredients></p>
+    <div class="admin-actions sheet-actions">
+      <button type="button" class="chip" data-sheet-edit><ion-icon name="create-outline"></ion-icon> Modifier la fiche</button>
+      <button type="button" class="chip link-danger" data-sheet-delete hidden><ion-icon name="trash-outline"></ion-icon> Supprimer</button>
+      <button type="button" class="chip" data-sheet-hide hidden><ion-icon name="eye-off-outline"></ion-icon> <span>Masquer dans l'app</span></button>
+      <a class="chip" data-sheet-off target="_blank" rel="noopener" hidden><ion-icon name="open-outline"></ion-icon> Voir sur Open Food Facts</a>
+    </div>
+    <p class="scan-status" data-sheet-note></p>
   </dialog>
 
 

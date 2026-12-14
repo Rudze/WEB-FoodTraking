@@ -204,3 +204,21 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS recipes_seen_at TIMESTAMPTZ NOT NULL 
 
 -- Transparence : la personne est prévenue quand un admin change sa confidentialité
 ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_notice TEXT;
+
+-- Produits Open Food Facts masqués dans l'app par un admin (impossible de les supprimer chez OFF)
+CREATE TABLE IF NOT EXISTS hidden_products (
+  barcode     TEXT PRIMARY KEY,
+  hidden_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  hidden_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Badges : niveau atteint par famille (1 bronze, 2 argent, 3 or) ; jamais perdu une fois obtenu
+CREATE TABLE IF NOT EXISTS user_badges (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  family     TEXT NOT NULL,
+  tier       INTEGER NOT NULL CHECK (tier BETWEEN 1 AND 3),
+  earned_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, family)
+);
+-- Les 3 badges affichés sous la photo de profil
+ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_showcase TEXT[] NOT NULL DEFAULT '{}';

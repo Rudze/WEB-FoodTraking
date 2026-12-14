@@ -87,11 +87,16 @@ function toast(message) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+// Pendant la visite d'un profil, ces appels répondent « comme » ce compte (le serveur filtre selon ce qu'il partage)
+const VIEW_PATHS = /^\/(me(\/(avatar|background|badges))?$|badges$|foods\?|goal\?|weights\?|stats\?|month\?|water\?|recipes$)/;
+
 async function api(path, { method = 'GET', body } = {}) {
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  if (state.viewAs && VIEW_PATHS.test(path)) headers['X-View-As'] = String(state.viewAs);
   const response = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (response.status === 204) return null;
@@ -148,6 +153,7 @@ function onLogin(user) {
   loadDay();
   loadFavorites();
   loadRecipes();
+  loadBadges();
   checkNewRecipes();
   if (user.privacy_notice) {
     // Prévenir la personne quand un admin a changé sa confidentialité
@@ -157,6 +163,8 @@ function onLogin(user) {
 }
 
 function logoutLocal() {
+  if (state.viewAs) { state.viewAs = null; state.me = null; document.body.classList.remove('viewing', 'viewing-admin'); }
+  $('[data-badge-row]').hidden = true;
   state.user = null;
   visitingLook = false;
   document.body.classList.add('is-guest');
@@ -269,15 +277,18 @@ async function loadDay() {
   const day = state.day;
   $$('[data-day-label]').forEach((el) => { el.textContent = dayLabel(day); });
   try {
-    const [foods, water, goal] = await Promise.all([
+    const [foods, water, goal] = await Promise.allSettled([
       api(`/foods?day=${day}`),
       api(`/water?day=${day}`),
       api(`/goal?day=${day}`),   // l'objectif en vigueur ce jour-là (un changement ne touche pas le passé)
     ]);
     if (day !== state.day) return;   // l'utilisateur a changé de jour entre-temps
-    state.foods = foods;
-    state.water = water;
-    state.dayGoal = goal;
+    // En visite, une partie peut être privée : on l'affiche comme telle au lieu d'une erreur
+    if (foods.status === 'rejected' && !state.viewAs) throw foods.reason;
+    state.privateFood = foods.status === 'rejected';
+    state.foods = foods.status === 'fulfilled' ? foods.value : [];
+    state.water = water.status === 'fulfilled' ? water.value : [];
+    state.dayGoal = goal.status === 'fulfilled' ? goal.value : null;
     if (state.user.show_weight) {
       state.weights = await api(`/weights?day=${day}`).catch(() => null);
       if (day === state.day) renderWeight();
@@ -294,7 +305,10 @@ function renderUser() {
   $('[data-user-name]').textContent = u.name;
   $('[data-user-name]').title = u.name;
   $('[data-profile-switch]').hidden = false;
-  $('[data-user-role]').textContent = u.is_admin ? 'Administrateur' : 'Suivi alimentaire';
+  const ownAdmin = state.viewAs ? u.own_admin : u.is_admin;
+  $('[data-user-role]').textContent = ownAdmin ? 'Administrateur' : 'Suivi alimentaire';
+  $('[data-view-note]').hidden = !state.viewAs;
+  $('[data-view-admin]').hidden = !(state.viewAs && state.me?.is_admin);
   renderAvatar();
   $$('[data-water-step]').forEach((el) => { el.textContent = liters(u.water_step_ml); });
 
@@ -358,6 +372,11 @@ function renderSidebar() {
 const dayGoal = () => state.dayGoal || { kcal: state.user.kcal_goal, water_ml: state.user.water_goal_ml };
 
 function renderFoods() {
+  if (state.privateFood) {
+    $('[data-meals]').innerHTML = '<p class="private-box"><ion-icon name="lock-closed-outline"></ion-icon> Journal privé</p>';
+    renderSidebar();
+    return;
+  }
   const t = totals();
   const goal = dayGoal().kcal;
   const left = goal - round(t.kcal);
@@ -556,7 +575,7 @@ function showProduct(product) {
     .filter(Boolean).join(' · ');
   $('[data-custom-delete]').hidden = !(product.source === 'custom' && product.created_by === state.user.id);
   // Corriger la fiche : aliments du site, ou produits Open Food Facts avec un code-barres
-  $('[data-product-edit]').hidden = !(product.source === 'custom' || (product.source === 'off' && product.barcode));
+  $('[data-product-edit]').hidden = !(product.source === 'custom' || ((product.source === 'off' || product.source === 'entry') && product.barcode));
   $('[data-product-per100]').textContent =
     `Pour 100 g : ${round(product.kcal_100g)} kcal · P ${grams(product.proteins_100g)} · G ${grams(product.carbs_100g)} · L ${grams(product.fat_100g)}`;
 
@@ -630,6 +649,7 @@ function openEntryEditor(item) {
 
 foodModal.addEventListener('close', () => {
   state.editEntry = null;
+  state.sheetFrom = null;
   $('[data-step="detail"] [data-back]').hidden = false;
   $('[data-fav-toggle]').hidden = false;
 });
@@ -691,8 +711,11 @@ $('[data-create-open]').addEventListener('click', () => {
 });
 
 // Modifier la fiche d'un aliment : même formulaire, pré-rempli
-$('[data-product-edit]').addEventListener('click', async () => {
-  let p = state.product;
+$('[data-product-edit]').addEventListener('click', () => startSheetEdit(state.product));
+
+// Ouvre le formulaire de fiche pré-rempli (depuis l'ajout, une entrée du journal ou l'onglet Aliments)
+async function startSheetEdit(product) {
+  let p = product;
   // Fiche à jour et complète (la copie d'un favori ou d'une recherche peut être partielle)
   if (p.barcode) {
     try { p = await api(`/off/product/${p.barcode}`); } catch { /* on garde la fiche affichée */ }
@@ -715,9 +738,13 @@ $('[data-product-edit]').addEventListener('click', async () => {
   $('[data-off-contrib]').hidden = !state.user.off_contrib;
   // Correction : pas d'envoi à Open Food Facts par défaut
   if (createForm.send_off) createForm.send_off.checked = false;
+  if (!foodModal.open) {
+    $('[data-food-title]').textContent = 'Modifier la fiche';
+    foodModal.showModal();
+  }
   showStep('create');
   createForm.kcal_100g.focus();
-});
+}
 
 const NUTRI_FIELDS = ['kcal_100g', 'fat_100g', 'saturated_fat_100g', 'carbs_100g', 'sugars_100g',
   'fiber_100g', 'proteins_100g', 'salt_100g'];
@@ -817,6 +844,21 @@ createForm.addEventListener('submit', async (event) => {
       if (searchInput.value.trim()) search(searchInput.value);
     }
     setCreateMode(null);
+    if (editing && state.editEntry) {
+      // Ouvert depuis une entrée du journal : elle reprend les valeurs corrigées
+      const entry = state.editEntry;
+      Object.assign(entry, await api(`/foods/${entry.id}`, { method: 'PATCH', body: { product: productFields(product) } }));
+      renderFoods();
+      foodModal.close();
+      return;
+    }
+    if (editing && state.sheetFrom === 'aliments') {
+      state.sheetFrom = null;
+      foodModal.close();
+      openFoodSheet(product);
+      browseFoods();
+      return;
+    }
     showProduct(product);
   } catch (err) {
     error.textContent = err.message;
@@ -1444,7 +1486,10 @@ $('[data-recipe-new]').addEventListener('click', () => openRecipeEditor());
 
 $('[data-recipe-list]').addEventListener('click', (event) => {
   const btn = event.target.closest('[data-recipe-edit]');
-  if (btn) openRecipeEditor(state.recipes[Number(btn.dataset.recipeEdit)]);
+  if (!btn) return;
+  const r = state.recipes[Number(btn.dataset.recipeEdit)];
+  // En visite : fiche en lecture (copie possible), pas l'éditeur
+  if (state.viewAs) openRecipeView(r, state.user.name); else openRecipeEditor(r);
 });
 
 $('[data-recipe-add-food]').addEventListener('click', () => openFoodModal(state.meal || 'lunch', 'recipe'));
@@ -2135,7 +2180,7 @@ function renderBackground() {
   $('[data-bg-dim-value]').textContent = `${dim} %`;
   $('[data-bg-remove]').hidden = !version;
   $('[data-bg-options]').hidden = !version;
-  const url = version ? `/api/me/background?v=${version}` : '';
+  const url = version ? `${state.viewAs ? `/api/users/${state.viewAs}/background` : '/api/me/background'}?v=${version}` : '';
   $('[data-bg-preview]').innerHTML = version ? `<img src="${url}" alt="">` : '<ion-icon name="image-outline"></ion-icon>';
   const color = form.box_color.value;
   $$('[data-box-swatch]').forEach((sw) => sw.classList.toggle('active', sw.dataset.boxSwatch === color));
@@ -2195,7 +2240,8 @@ const LOGO = './assets/images/logo.svg';
 
 function renderAvatar() {
   const version = state.user?.avatar_version;
-  const src = version ? `/api/me/avatar?v=${version}` : LOGO;
+  const base = state.viewAs ? `/api/users/${state.viewAs}/avatar` : '/api/me/avatar';
+  const src = version ? `${base}?v=${version}` : LOGO;
   $$('[data-avatar], [data-avatar-preview]').forEach((img) => {
     img.src = src;
     img.closest('figure').classList.toggle('has-photo', Boolean(version));
@@ -2297,8 +2343,7 @@ async function loadCommunity() {
 
 // Quitter un profil visité par un onglet : on remet son apparence
 $$('[data-nav-link]').forEach((link) => link.addEventListener('click', () => {
-  community.member = null;
-  endVisitLook();
+  if (link.dataset.navLink === 'statistiques') loadStats();
 }));
 
 // --- Flèche à côté du prénom : changer de profil ---
@@ -2306,34 +2351,77 @@ const profileModal = $('[data-profile-modal]');
 
 async function openProfileSwitcher() {
   try { community.members = await api('/community'); } catch (err) { toast(err.message); return; }
-  const me = state.user;
+  const me = state.me || state.user;
   const myAvatar = me.avatar_version ? `<img src="/api/me/avatar?v=${me.avatar_version}" alt="">` : `<span class="member-initial">${esc(me.name.charAt(0).toUpperCase())}</span>`;
   $('[data-profile-list]').innerHTML = `
     <li>
-      <button class="member-card${community.member ? '' : ' current'}" data-profile-me>
+      <button class="member-card${state.viewAs ? '' : ' current'}" data-profile-me>
         <figure class="member-avatar">${myAvatar}</figure>
         <span class="member-card-body"><span class="h4 member-card-name">${esc(me.name)}</span><span class="entry-meta">Mon profil</span></span>
-        <ion-icon name="${community.member ? 'chevron-forward' : 'checkmark'}" class="member-arrow"></ion-icon>
+        <ion-icon name="${state.viewAs ? 'chevron-forward' : 'checkmark'}" class="member-arrow"></ion-icon>
       </button>
     </li>` + community.members.map((m, i) => `
     <li>
-      <button class="member-card${community.member?.id === m.id ? ' current' : ''}" data-profile-member="${i}">
+      <button class="member-card${state.viewAs === m.id ? ' current' : ''}" data-profile-member="${i}">
         <figure class="member-avatar">${memberAvatar(m)}</figure>
         <span class="member-card-body">
           <span class="h4 member-card-name">${esc(m.name)}</span>
           <span class="member-shares">${shareTags(m)}</span>
         </span>
-        <ion-icon name="${community.member?.id === m.id ? 'checkmark' : 'chevron-forward'}" class="member-arrow"></ion-icon>
+        <ion-icon name="${state.viewAs === m.id ? 'checkmark' : 'chevron-forward'}" class="member-arrow"></ion-icon>
       </button>
     </li>`).join('');
   profileModal.showModal();
 }
 
-function backToMyProfile() {
-  community.member = null;
-  endVisitLook();
+// --- Visite d'un profil : tout le site affiche ce compte (journal, poids, eau, stats, recettes) ---
+async function reloadProfile() {
+  renderUser();
+  state.day = toDay(new Date());
   showPage('journal');
+  loadDay();
+  loadRecipes();
+  loadBadges();
+  if (state.user.show_stats) loadStats();
 }
+
+async function viewProfile(member) {
+  const me = state.me || state.user;
+  state.viewAs = member.id;
+  let u;
+  try { u = await api('/me'); } catch (err) { state.viewAs = null; toast(err.message); return; }
+  state.me = me;
+  community.member = member;
+  // Ce qui n'est pas partagé disparaît des onglets ; les droits restent ceux du visiteur
+  state.user = {
+    ...u,
+    own_admin: u.is_admin,
+    is_admin: me.is_admin,
+    off_contrib: me.off_contrib,
+    show_weight: u.show_weight && u.share_food,
+    show_stats: u.show_stats && u.share_food,
+    show_water: u.show_water && u.share_water,
+  };
+  document.body.classList.add('viewing');
+  document.body.classList.toggle('viewing-admin', Boolean(me.is_admin));
+  visitingLook = false;
+  await reloadProfile();
+  toast(`Profil de ${u.name}`);
+}
+
+async function backToMyProfile() {
+  if (!state.viewAs) { showPage('journal'); return; }
+  state.viewAs = null;
+  state.user = state.me;
+  state.me = null;
+  community.member = null;
+  document.body.classList.remove('viewing', 'viewing-admin');
+  visitingLook = false;
+  await reloadProfile();
+}
+
+$('[data-view-exit]').addEventListener('click', backToMyProfile);
+$('[data-view-admin]').addEventListener('click', () => $('[data-admin-user-open]').click());
 
 $('[data-profile-switch]').addEventListener('click', openProfileSwitcher);
 
@@ -2343,8 +2431,7 @@ $('[data-profile-list]').addEventListener('click', (event) => {
   if (!mine && !other) return;
   profileModal.close();
   if (mine) { backToMyProfile(); return; }
-  showPage('communaute');
-  openMember(community.members[Number(other.dataset.profileMember)]);
+  viewProfile(community.members[Number(other.dataset.profileMember)]);
 });
 
 $('[data-members]').addEventListener('click', (event) => {
@@ -2939,6 +3026,7 @@ adminForm.addEventListener('submit', async (event) => {
   try {
     const u = await api(`/admin/users/${m.id}`, { method: 'PUT', body });
     m.name = u.name;
+    if (state.viewAs === m.id) { state.user.name = u.name; renderUser(); }
     Object.assign(m, { share_food: u.share_food, share_water: u.share_water, share_recipes: u.share_recipes });
     $('[data-member-name]').textContent = u.name;
     $('[data-member-shares]').innerHTML = shareTags(m);
@@ -2948,6 +3036,187 @@ adminForm.addEventListener('submit', async (event) => {
   } catch (err) {
     $('[data-admin-user-error]').textContent = err.message;
   }
+});
+
+
+/* -------------------------------------------------
+   8 quater. BADGES : bronze, argent, or ; 3 affichés sous la photo
+------------------------------------------------- */
+
+const BADGES = {
+  food_streak: { icon: 'flame', name: 'Série repas', unit: 'jours de suite avec un repas noté' },
+  water_streak: { icon: 'water', name: 'Série eau', unit: "jours de suite avec de l'eau notée" },
+  custom: { icon: 'color-palette', name: 'Personnalisation', unit: 'photo, fond, badges affichés' },
+  recipes: { icon: 'book', name: 'Cuisinier', unit: 'recettes créées' },
+};
+const TIERS = ['', 'Bronze', 'Argent', 'Or'];
+let badgeData = { badges: [], showcase: [] };
+
+function badgeIcon(family, tier, small = false) {
+  const b = BADGES[family];
+  return `<span class="badge tier-${tier}${small ? ' badge-sm' : ''}" title="${b.name}${tier ? ` · ${TIERS[tier]}` : ' · pas encore obtenu'}">
+    <ion-icon name="${b.icon}"></ion-icon></span>`;
+}
+
+async function loadBadges() {
+  try { badgeData = await api('/badges'); } catch { badgeData = { badges: [], showcase: [] }; }
+  renderBadges();
+}
+
+function badgeProgress(b) {
+  const next = b.steps[b.tier];   // prochain palier (undefined si or)
+  if (b.family === 'custom') {
+    const d = b.done || {};
+    return `Photo ${d.avatar ? '✓' : '✗'} · Fond ${d.background ? '✓' : '✗'} · Badges affichés ${d.showcase ? '✓' : '✗'}`;
+  }
+  const base = b.family.endsWith('streak')
+    ? `Record ${b.value} j${b.current ? ` · en cours ${b.current} j` : ''}`
+    : `${b.value} recette${b.value > 1 ? 's' : ''}`;
+  return next ? `${base} · prochain palier : ${next}` : `${base} · niveau max atteint`;
+}
+
+function renderBadges() {
+  const { badges, showcase } = badgeData;
+  const byFamily = Object.fromEntries(badges.map((b) => [b.family, b]));
+  // Colonne de gauche : 3 emplacements sur une ligne
+  const row = $('[data-badge-row]');
+  row.hidden = !state.user;
+  row.innerHTML = [0, 1, 2].map((i) => {
+    const f = showcase[i];
+    return f && byFamily[f] ? `<li>${badgeIcon(f, byFamily[f].tier, true)}</li>` : '<li><span class="badge badge-sm badge-empty"></span></li>';
+  }).join('');
+  // Réglages : progression + choix
+  $('[data-badge-list]').innerHTML = badges.map((b) => `
+    <li class="badge-item">
+      ${badgeIcon(b.family, b.tier)}
+      <div class="badge-info">
+        <p class="badge-name">${BADGES[b.family].name} <small>${b.tier ? TIERS[b.tier] : 'à débloquer'}</small></p>
+        <p class="entry-meta">${badgeProgress(b)}</p>
+        <p class="badge-steps">${b.steps.map((st, i) => `<span class="${b.tier > i ? 'on' : ''}">${TIERS[i + 1]} ${b.family === 'custom' ? `${st}/3` : st}</span>`).join('')}</p>
+      </div>
+      <label class="check badge-show"><input type="checkbox" data-badge-show="${b.family}" ${showcase.includes(b.family) ? 'checked' : ''} ${b.tier ? '' : 'disabled'}><span>Afficher</span></label>
+    </li>`).join('');
+}
+
+$('[data-badge-list]').addEventListener('change', async (event) => {
+  const box = event.target.closest('[data-badge-show]');
+  if (!box) return;
+  let showcase = badgeData.showcase.filter((f) => f !== box.dataset.badgeShow);
+  if (box.checked) {
+    if (showcase.length >= 3) { box.checked = false; toast('3 badges maximum : décoche-en un'); return; }
+    showcase = [...showcase, box.dataset.badgeShow];
+  }
+  try {
+    badgeData = await api('/me/badges', { method: 'PUT', body: { showcase } });
+    renderBadges();
+  } catch (err) { toast(err.message); }
+});
+
+
+/* -------------------------------------------------
+   8 quinquies. ALIMENTS : chercher, filtrer, corriger, supprimer ou masquer
+------------------------------------------------- */
+
+let browseList = [];
+let browseTicket = 0;
+
+async function browseFoods() {
+  const q = $('[data-food-search]').value.trim();
+  const status = $('[data-food-browse-status]');
+  if (q.length < 2) { $('[data-food-browse]').innerHTML = ''; status.textContent = 'Cherche un aliment pour voir sa fiche, la corriger ou la retirer.'; return; }
+  const ticket = ++browseTicket;
+  status.textContent = 'Recherche…';
+  let list;
+  try {
+    if (/^\d{8,14}$/.test(q)) list = [await api(`/off/product/${q}`)];
+    else list = await api(`/off/search?q=${encodeURIComponent(q)}&size=50${state.user.is_admin ? '&hidden=1' : ''}`);
+  } catch (err) { if (ticket === browseTicket) status.textContent = err.message; return; }
+  if (ticket !== browseTicket) return;
+  const f = Object.fromEntries($$('[data-food-filter]').map((el) => [el.dataset.foodFilter, el.value.trim()]));
+  const pmin = parseNum(f.pmin); const kmax = parseNum(f.kmax);
+  list = list.filter((p) => (!f.source || p.source === f.source)
+    && (!(pmin > 0) || p.proteins_100g >= pmin)
+    && (!(kmax > 0) || p.kcal_100g <= kmax));
+  if (f.sort === 'protein') list.sort((a, b) => b.proteins_100g - a.proteins_100g);
+  if (f.sort === 'kcal') list.sort((a, b) => a.kcal_100g - b.kcal_100g);
+  if (f.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  browseList = list;
+  status.textContent = list.length ? `${list.length} aliment(s)` : 'Aucun aliment ne correspond.';
+  $('[data-food-browse]').innerHTML = list.map((p, i) => productRow(
+    { ...p, package: `${p.source === 'custom' ? 'Fiche du site · ' : ''}${p.hidden ? 'Masqué · ' : ''}P ${grams(p.proteins_100g)} · G ${grams(p.carbs_100g)} · L ${grams(p.fat_100g)}${p.brand ? ` · ${p.brand}` : ''}`, brand: null },
+    `data-browse-pick="${i}"`,
+  )).join('');
+}
+
+let browseTimer;
+$('[data-food-search]').addEventListener('input', () => { clearTimeout(browseTimer); browseTimer = setTimeout(browseFoods, 450); });
+$('[data-food-search-form]').addEventListener('submit', (event) => { event.preventDefault(); browseFoods(); });
+$$('[data-food-filter]').forEach((el) => el.addEventListener('change', browseFoods));
+$$('[data-food-filter]').forEach((el) => el.addEventListener('input', () => { clearTimeout(browseTimer); browseTimer = setTimeout(browseFoods, 450); }));
+
+$('[data-food-browse]').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-browse-pick]');
+  if (btn) openFoodSheet(browseList[Number(btn.dataset.browsePick)]);
+});
+
+// --- Fiche d'un aliment ---
+const sheetModal = $('[data-food-sheet]');
+let sheetProduct = null;
+
+function openFoodSheet(p) {
+  sheetProduct = p;
+  $('[data-sheet-name]').textContent = p.name;
+  $('[data-sheet-img]').innerHTML = p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<ion-icon name="fast-food-outline"></ion-icon>';
+  $('[data-sheet-brand]').textContent = [p.brand, p.package].filter(Boolean).join(' · ');
+  $('[data-sheet-source]').textContent = `${p.source === 'custom' ? 'Fiche du site' : 'Open Food Facts'}${p.barcode ? ` · ${p.barcode}` : ''}${p.hidden ? ' · masqué dans l\'app' : ''}`;
+  const v = (x, unit) => (x === null || x === undefined ? '—' : `${String(Math.round(x * 10) / 10).replace('.', ',')} ${unit}`);
+  const rows = [['Énergie', v(p.kcal_100g, 'kcal')], ['Matières grasses', v(p.fat_100g, 'g')], ['dont saturés', v(p.saturated_fat_100g, 'g')],
+    ['Glucides', v(p.carbs_100g, 'g')], ['dont sucres', v(p.sugars_100g, 'g')], ['Fibres', v(p.fiber_100g, 'g')],
+    ['Protéines', v(p.proteins_100g, 'g')], ['Sel', v(p.salt_100g, 'g')]];
+  $('[data-sheet-values]').innerHTML = `<tr><th>Pour 100 g</th><th></th></tr>${rows.map(([k, val]) => `<tr><td>${k}</td><td>${val}</td></tr>`).join('')}`;
+  $('[data-sheet-ingredients]').textContent = p.ingredients ? `Ingrédients : ${p.ingredients}` : '';
+  const admin = Boolean(state.user.is_admin);
+  const own = p.source === 'custom' && (p.created_by === state.user.id || admin);
+  $('[data-sheet-edit]').hidden = !(p.source === 'custom' || p.barcode);
+  $('[data-sheet-delete]').hidden = !own;
+  $('[data-sheet-hide]').hidden = !(admin && p.source === 'off' && p.barcode);
+  $('[data-sheet-hide] span').textContent = p.hidden ? 'Réafficher dans l\'app' : 'Masquer dans l\'app';
+  const off = $('[data-sheet-off]');
+  off.hidden = !p.barcode;
+  if (p.barcode) off.href = `https://world.openfoodfacts.org/product/${encodeURIComponent(p.barcode)}`;
+  $('[data-sheet-note]').textContent = p.source === 'off'
+    ? 'Open Food Facts ne permet pas de supprimer un produit : tu peux corriger sa fiche (elle remplace celle d\'OFF dans l\'app et peut être envoyée à OFF), le signaler sur leur site' + (admin ? ', ou le masquer dans l\'app.' : '.')
+    : 'Fiche créée sur le site : elle peut être corrigée par tous, supprimée par son créateur ou un administrateur.';
+  sheetModal.showModal();
+}
+
+$('[data-sheet-edit]').addEventListener('click', () => {
+  sheetModal.close();
+  state.sheetFrom = 'aliments';
+  state.editEntry = null;
+  state.pick = null;
+  startSheetEdit(sheetProduct);
+});
+
+$('[data-sheet-delete]').addEventListener('click', async () => {
+  if (!confirm(`Supprimer « ${sheetProduct.name} » de la base du site ? Les repas déjà notés ne changent pas.`)) return;
+  try {
+    await api(`/custom-foods/${sheetProduct.custom_id}`, { method: 'DELETE' });
+    sheetModal.close();
+    toast('Fiche supprimée');
+    browseFoods();
+  } catch (err) { toast(err.message); }
+});
+
+$('[data-sheet-hide]').addEventListener('click', async () => {
+  const p = sheetProduct;
+  try {
+    if (p.hidden) await api(`/hidden-products/${p.barcode}`, { method: 'DELETE' });
+    else await api('/hidden-products', { method: 'POST', body: { barcode: p.barcode } });
+    sheetModal.close();
+    toast(p.hidden ? 'Produit réaffiché dans l\'app' : 'Produit masqué : il n\'apparaît plus dans les recherches');
+    browseFoods();
+  } catch (err) { toast(err.message); }
 });
 
 

@@ -838,6 +838,71 @@ body:not(.is-guest) [data-page="connexion"] { display: none; }
 
 .link-danger { color: var(--color-danger); }
 
+/* --- Visite d'un profil : lecture seule --- */
+body.viewing [data-own-only],
+body.viewing [data-add-meal],
+body.viewing [data-food-edit],
+body.viewing [data-food-delete],
+body.viewing [data-meal-recipe],
+body.viewing .water-actions,
+body.viewing .water-hint,
+body.viewing [data-weight-form],
+body.viewing [data-weight-delete],
+body.viewing [data-water-delete],
+body.viewing [data-recipe-new],
+body.viewing:not(.viewing-admin) .navbar-item:has([data-nav-link="reglages"]) { display: none !important; }
+.view-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; color: var(--text-muted); font-size: var(--fs-8); }
+.view-note .link-btn { font-size: var(--fs-8); }
+
+/* --- Badges --- */
+.avatar-col { display: grid; justify-items: center; gap: 8px; flex-shrink: 0; }
+/* Colonne repliée (mobile / tablette) : place pour la rangée de badges sous la photo */
+.sidebar:has(.badge-row:not([hidden])) { max-height: 150px; }
+@media (min-width: 580px) { .sidebar:has(.badge-row:not([hidden])) { max-height: 220px; } }
+.sidebar.active:has(.badge-row:not([hidden])) { max-height: 800px; }
+@media (min-width: 1250px) { .sidebar:has(.badge-row:not([hidden])) { max-height: max-content; } }
+.badge-row { display: flex; gap: 6px; }
+.badge {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 18px;
+  background: var(--bg-tag);
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+.badge-sm { width: 28px; height: 28px; font-size: 13px; border-width: 2px; }
+.badge-empty { border-style: dashed; background: transparent; }
+.badge.tier-1 { color: #e3a46c; border-color: #cd7f32; background: radial-gradient(circle at 30% 30%, #5a3a1d, #2a1a0c); }
+.badge.tier-2 { color: #f1f1f1; border-color: #c0c0c0; background: radial-gradient(circle at 30% 30%, #6b6b70, #2c2c30); }
+.badge.tier-3 { color: #ffe27a; border-color: #e6b422; background: radial-gradient(circle at 30% 30%, #6e5410, #2e2306); box-shadow: 0 0 10px hsla(45, 80%, 55%, 0.35); }
+.badge-list { display: grid; gap: 10px; margin-bottom: 10px; }
+.badge-item { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: var(--bg-box-2); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.badge-info { flex: 1; min-width: 0; }
+.badge-name { color: var(--text-strong); font-size: var(--fs-7); }
+.badge-name small { color: var(--text-muted); font-size: var(--fs-8); margin-left: 6px; }
+.badge-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.badge-steps span { padding: 1px 7px; color: var(--text-muted); font-size: 10px; background: var(--bg-tag); border-radius: 999px; }
+.badge-steps span.on { color: var(--bg-page); background: var(--accent); }
+.badge-show { margin-top: 0 !important; flex-shrink: 0; font-size: var(--fs-8); }
+
+/* --- Aliments : filtres + fiche --- */
+.food-filters { grid-template-columns: repeat(2, 1fr) !important; gap: 12px !important; margin-bottom: 0 !important; }
+.sheet-table { width: 100%; border-collapse: collapse; font-size: var(--fs-7); margin: 6px 0 12px; }
+.sheet-table th { text-align: left; color: var(--text-muted); font-weight: 500; font-size: var(--fs-8); padding: 4px 0; }
+.sheet-table td { padding: 6px 0; border-bottom: 1px solid var(--border); color: var(--text); }
+.sheet-table td:last-child { text-align: right; color: var(--text-strong); }
+.sheet-ingredients { margin-bottom: 8px; }
+.sheet-actions a.chip { display: inline-flex; align-items: center; gap: 5px; }
+.contribute-note { margin-top: 14px; }
+
+@media (min-width: 768px) {
+  .food-filters { grid-template-columns: repeat(4, 1fr) !important; }
+}
+
 /* Totaux d'une recette (fiche, éditeur, ajout au repas) */
 div.recipe-total { text-align: left; margin-top: 14px; font-weight: 400; }
 .recipe-total-title { color: var(--text-muted); font-size: var(--fs-8); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
@@ -2057,7 +2122,7 @@ label.icon-btn { cursor: pointer; }
     box-shadow: none;
   }
 
-  .navbar-list { gap: 22px; padding: 0 6px; }   /* 6 onglets : serrés pour laisser la place au titre */
+  .navbar-list { gap: 16px; padding: 0 4px; }   /* jusqu à 7 onglets : serrés pour laisser la place au titre */
 
   .navbar-link { font-weight: 500; }
 
