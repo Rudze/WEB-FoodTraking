@@ -1,3 +1,9 @@
+## [1.0.32](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.31...v1.0.32) (2026-12-14)
+
+### Bug Fixes
+
+* foods tab, full profile visits, badges, edit a food sheet from the journal ([34efc8f](https://github.com/Rudze/WEB-FoodTraking/commit/34efc8f4018400802205b6794590f4196d15a2c5))
+
 ## [1.0.31](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.30...v1.0.31) (2026-12-13)
 
 ### Bug Fixes
