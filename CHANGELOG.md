@@ -1,3 +1,9 @@
+## [1.0.33](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.32...v1.0.33) (2026-12-22)
+
+### Bug Fixes
+
+* hide the Aliments tab from the navbar (page and features kept) ([1be7d07](https://github.com/Rudze/WEB-FoodTraking/commit/1be7d07957500b6ebcdfad4e80f8bc89fa6dd56d))
+
 ## [1.0.32](https://github.com/Rudze/WEB-FoodTraking/compare/v1.0.31...v1.0.32) (2026-12-14)
 
 ### Bug Fixes
